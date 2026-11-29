@@ -23,7 +23,9 @@ Integrated digital healthcare marketplace and home healthcare platform.
 13. Configure APP_BASE_URL and SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE and MAIL_FROM in .env for real email delivery. Development prints test links in the terminal when SMTP is not configured.
 14. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
 15. Apply home visit dispatch schema: npm run migrate:home-visits.
-16. Start the app: npm run dev, then visit http://localhost:3000.
+16. Apply the patient-consent medical records migration: npm run migrate:medical-records.
+17. Apply private medical documents and lab workflow migration: npm run migrate:medical-documents.
+18. Start the app: npm run dev, then visit http://localhost:3000.
 
 ## Provider verification
 All public signups create patient accounts. A signed-in patient can submit a professional, pharmacy or institution application at /apply. Applications require a current PDF/JPG/PNG licence document (max 5 MB), stored in storage/applications outside the public web root. Administrators review the application and can securely open its document from the admin verification queue. Approval activates the account; rejection prevents provider access.
@@ -60,13 +62,21 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - This local-only app cannot receive Safaricom callbacks from the internet. Use a secure HTTPS tunnel or deploy the app with a stable public HTTPS URL before enabling sandbox STK Push.
 - Do not commit consumer keys, consumer secrets, passkeys, callback tokens or live credentials. Never ask a patient for their M-Pesa PIN.
 
+## Medical document uploads and laboratory workflow
+- Patients can upload their own medical documents (PDF, JPG or PNG, maximum 10 MB) with a category and title. Files are stored under private `storage/medical-documents`, never in the public static directory.
+- Downloads require authentication. Patients can download their own documents; only active verified professionals with current patient consent can download that patient's files. Downloads are audited and served as attachments with `nosniff` and private no-store caching.
+- Uploads are checked against allowed extension/MIME combinations and PDF/JPEG/PNG file signatures. The original filename is never used as the storage filename.
+- A verified professional with patient consent can create a laboratory test request and track requested → sample collected → processing → completed, or cancel before completion. Completing a test requires a result summary, and the result is visible to the patient.
+- This is a basic workflow for recording requests and reviewed result summaries. It is not connected to a laboratory information system, analyser, specimen barcode workflow, external lab or regulated lab staff identity; do not represent it as a real laboratory integration.
+- Run `npm run migrate:medical-documents` on an existing database and `npm run test:medical-documents` to test document ownership, consent and laboratory state transitions.
+
 ## Patient medical records and consent
 - Patients can grant access to an active, verified MediHome professional by their registered email address. Access expires after 90 days and can be revoked by the patient at any time.
 - Only the patient and professionals with active consent can view clinical records. Providers must be verified and active; access checks are enforced on every request.
 - Verified professionals with consent can create consultation, diagnosis, laboratory, progress, discharge and other clinical entries, including diagnosis/assessment, clinical notes, treatment plan and optional follow-up date.
 - Clinical entries are append-only in this workflow. Corrections should be recorded as a new entry rather than silently overwriting clinical history. Patients can view all their records.
-- Consent grants, revocations, professional record views and record creation are written to the audit log. This module does not yet support file attachments, structured medication orders, lab integrations, patient export or automated retention/legal holds.
-- Run npm run migrate:medical-records on an existing database and npm run test:medical-records to verify consent and access enforcement.
+- Consent grants, revocations, professional record views and record creation are written to the audit log. Structured medication orders, external lab integrations, patient export and automated retention/legal holds are not yet implemented.
+- Run `npm run migrate:medical-records` and `npm run migrate:medical-documents` on an existing database. Use `npm run test:medical-records` and `npm run test:medical-documents` to verify access and workflow rules.
 
 ## Home healthcare dispatch
 - Patients submit home visit requests with the required profession, care description, preferred time and visit address.

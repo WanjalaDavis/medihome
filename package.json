@@ -31,7 +31,9 @@
     "test:home-visits": "node scripts/test-home-visits.js",
     "test:chat": "node scripts/test-chat-policy.js",
     "migrate:medical-records": "node scripts/migrate-medical-records.js",
-    "test:medical-records": "node scripts/test-medical-records.js"
+    "test:medical-records": "node scripts/test-medical-records.js",
+    "migrate:medical-documents": "node scripts/migrate-medical-documents.js",
+    "test:medical-documents": "node scripts/test-medical-documents.js"
   },
   "engines": {
     "node": ">=20"
