@@ -1,0 +1,23 @@
+const assert=require('assert');
+const mpesa=require('../services/mpesa');
+assert.equal(mpesa.normalizeKenyanPhone('0712 345 678'),'254712345678');
+assert.equal(mpesa.normalizeKenyanPhone('+254 712 345 678'),'254712345678');
+assert.equal(mpesa.normalizeKenyanPhone('112345678'),'254112345678');
+assert.throws(()=>mpesa.normalizeKenyanPhone('12345'));
+assert.equal(mpesa.stkPassword('174379','passkey','20261129123000'),Buffer.from('174379passkey20261129123000').toString('base64'));
+const items=mpesa.callbackItems({CallbackMetadata:{Item:[{Name:'Amount',Value:25},{Name:'MpesaReceiptNumber',Value:'ABC123'}]}});
+assert.equal(items.Amount,25);assert.equal(items.MpesaReceiptNumber,'ABC123');
+assert.equal(mpesa.safeTokenEqual('secret','secret'),true);
+assert.equal(mpesa.safeTokenEqual('secret','wrong'),false);
+assert.equal(mpesa.safeTokenEqual('short','longer'),false);
+const keys=['MPESA_ENV','MPESA_CONSUMER_KEY','MPESA_CONSUMER_SECRET','MPESA_SHORTCODE','MPESA_PASSKEY','MPESA_CALLBACK_TOKEN','MPESA_CALLBACK_URL'];
+const saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+Object.assign(process.env,{MPESA_ENV:'sandbox',MPESA_CONSUMER_KEY:'test-key',MPESA_CONSUMER_SECRET:'test-secret',MPESA_SHORTCODE:'174379',MPESA_PASSKEY:'test-passkey',MPESA_CALLBACK_TOKEN:'0123456789abcdef0123456789abcdef',MPESA_CALLBACK_URL:'https://example.test/payments/mpesa/callback/0123456789abcdef0123456789abcdef'});
+assert.equal(mpesa.config().base,'https://sandbox.safaricom.co.ke');
+process.env.MPESA_CALLBACK_TOKEN='short';
+assert.throws(()=>mpesa.config(),/at least 32 characters/);
+process.env.MPESA_CALLBACK_TOKEN='0123456789abcdef0123456789abcdef';
+process.env.MPESA_CALLBACK_URL='https://localhost/payments/mpesa/callback/0123456789abcdef0123456789abcdef';
+assert.throws(()=>mpesa.config(),/publicly reachable/);
+for(const key of keys){if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];}
+console.log('M-Pesa utility/config tests passed: Kenyan phone normalization, password generation, callback metadata, timing-safe token comparison, sandbox endpoint and public HTTPS callback guards.');

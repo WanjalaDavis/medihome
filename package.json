@@ -14,7 +14,10 @@
     "test:marketplace": "node scripts/test-marketplace-transaction.js",
     "test:appointments": "node scripts/test-appointment-workflow.js",
     "migrate-prescriptions": "node scripts/migrate-prescriptions.js",
-    "test:prescriptions": "node scripts/test-prescription-workflow.js"
+    "test:prescriptions": "node scripts/test-prescription-workflow.js",
+    "migrate:payments": "node scripts/migrate-payments.js",
+    "test:mpesa": "node scripts/test-mpesa-utils.js",
+    "test:payments": "node scripts/test-payment-workflow.js"
   },
   "engines": {
     "node": ">=20"

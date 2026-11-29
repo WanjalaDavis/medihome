@@ -62,7 +62,7 @@ router.get('/',async(req,res,next)=>{
 router.get('/orders',requireRole('patient'),async(req,res,next)=>{
  try{
   const [orders]=await db.execute(
-   `SELECT o.id,o.total_amount,o.status,o.delivery_address,o.created_at,o.prescription_status,o.prescription_review_note,
+   `SELECT o.id,o.total_amount,o.status,o.payment_status,o.delivery_address,o.created_at,o.prescription_status,o.prescription_review_note,
     ph.name AS pharmacy_name,GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items
     FROM medicine_orders o JOIN pharmacies ph ON ph.id=o.pharmacy_id
     JOIN medicine_order_items i ON i.order_id=o.id

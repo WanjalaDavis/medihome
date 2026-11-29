@@ -8,6 +8,8 @@ exports.issueAndProtectCsrf=(req,res,next)=>{
  if(!req.session.csrfToken)req.session.csrfToken=crypto.randomBytes(32).toString('hex');
  res.locals.csrfToken=req.session.csrfToken;
  if(req.method!=='POST')return next();
+ // Safaricom's server-to-server webhook cannot carry a browser session CSRF token; its dedicated high-entropy callback path is checked by the payment route.
+ if(req.path.startsWith('/payments/mpesa/callback/'))return next();
  // Multer parses multipart fields inside the application route, before its CSRF check.
  if(req.is('multipart/form-data'))return next();
  if(!safeMatch(req.body&&req.body._csrf,req.session.csrfToken)){

@@ -57,7 +57,7 @@ router.post('/products/:id/update',[
 router.get('/orders',async(req,res,next)=>{
  try{
   const [orders]=await db.execute(
-   `SELECT o.id,o.total_amount,o.status,o.delivery_address,o.customer_note,o.created_at,o.prescription_status,
+   `SELECT o.id,o.total_amount,o.status,o.payment_status,o.delivery_address,o.customer_note,o.created_at,o.prescription_status,
     o.prescription_original_name,o.prescription_mime_type,o.prescription_review_note,
     u.full_name AS patient_name,u.phone AS patient_phone,
     GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items,
@@ -120,25 +120,40 @@ router.post('/orders/:id/prescription-review',[
 });
 router.post('/orders/:id/status',async(req,res,next)=>{
  const id=req.params.id,decision=req.body.decision;
- if(!/^\d+$/.test(id)||!['confirm','cancel'].includes(decision)){req.flash('error','Invalid order action.');return res.redirect('/pharmacy/orders');}
+ const allowed=['confirm','cancel','processing','dispatched','completed'];
+ if(!/^\d+$/.test(id)||!allowed.includes(decision)){req.flash('error','Invalid order action.');return res.redirect('/pharmacy/orders');}
  let conn;
  try{
   conn=await db.getConnection();await conn.beginTransaction();
   const [rows]=await conn.execute(
-   `SELECT o.id,o.status,o.prescription_status,
-    EXISTS(SELECT 1 FROM medicine_order_items i WHERE i.order_id=o.id AND i.requires_prescription=1) AS has_prescription_item
-    FROM medicine_orders o WHERE o.id=? AND o.pharmacy_id=? FOR UPDATE`,[id,req.pharmacy.id]);
-  if(!rows.length||rows[0].status!=='pending')throw new Error('This order is unavailable or has already been reviewed.');
-  const order=rows[0];
-  if(decision==='confirm'&&Number(order.has_prescription_item)===1&&order.prescription_status!=='approved')throw new Error('This order cannot be confirmed until its prescription has been approved.');
-  if(decision==='cancel'){
+   'SELECT o.id,o.status,o.payment_status,o.prescription_status,EXISTS(SELECT 1 FROM medicine_order_items i WHERE i.order_id=o.id AND i.requires_prescription=1) AS has_prescription_item FROM medicine_orders o WHERE o.id=? AND o.pharmacy_id=? FOR UPDATE',
+   [id,req.pharmacy.id]);
+  if(!rows.length)throw new Error('Order not found.');
+  const order=rows[0];let nextStatus=null,action=null;
+  if(decision==='confirm'){
+   if(order.status!=='pending')throw new Error('Only pending orders can be confirmed.');
+   if(Number(order.has_prescription_item)===1&&order.prescription_status!=='approved')throw new Error('This order cannot be confirmed until its prescription has been approved.');
+   nextStatus='confirmed';action='medicine_order_confirmed';
+  }else if(decision==='cancel'){
+   if(!['pending','confirmed'].includes(order.status))throw new Error('Only unfulfilled orders can be cancelled.');
+   if(['paid','pending','review'].includes(order.payment_status))throw new Error('This order cannot be cancelled while payment is pending, under review or paid. Contact the platform administrator for payment reconciliation.');
    const [items]=await conn.execute('SELECT product_id,quantity FROM medicine_order_items WHERE order_id=?',[id]);
    for(const item of items)await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity+? WHERE id=? AND pharmacy_id=?',[item.quantity,item.product_id,req.pharmacy.id]);
+   nextStatus='cancelled';action='medicine_order_cancelled';
+  }else if(decision==='processing'){
+   if(order.status!=='confirmed'||order.payment_status!=='paid')throw new Error('Only confirmed and fully paid orders can enter preparation.');
+   nextStatus='processing';action='medicine_order_processing';
+  }else if(decision==='dispatched'){
+   if(order.status!=='processing'||order.payment_status!=='paid')throw new Error('Only paid orders being prepared can be dispatched.');
+   nextStatus='dispatched';action='medicine_order_dispatched';
+  }else if(decision==='completed'){
+   if(order.status!=='dispatched'||order.payment_status!=='paid')throw new Error('Only paid, dispatched orders can be completed.');
+   nextStatus='completed';action='medicine_order_completed';
   }
-  await conn.execute('UPDATE medicine_orders SET status=? WHERE id=?',[decision==='confirm'?'confirmed':'cancelled',id]);
-  await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
-   [req.session.user.id,'medicine_order_'+(decision==='confirm'?'confirmed':'cancelled'),'medicine_order',id,req.ip]);
-  await conn.commit();req.flash('success',decision==='confirm'?'Order confirmed. Coordinate fulfilment with the patient.':'Order cancelled and reserved stock returned to inventory.');
+  await conn.execute('UPDATE medicine_orders SET status=? WHERE id=?',[nextStatus,id]);
+  await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,action,'medicine_order',id,req.ip]);
+  await conn.commit();
+  req.flash('success',({confirmed:'Order confirmed. The patient can now pay by M-Pesa.',cancelled:'Order cancelled and reserved stock returned to inventory.',processing:'Order preparation started.',dispatched:'Order marked as dispatched.',completed:'Order marked as completed.'})[nextStatus]);
  }catch(err){if(conn)await conn.rollback();req.flash('error',err.message||'Unable to update this order.');}
  finally{if(conn)conn.release();}
  res.redirect('/pharmacy/orders');
