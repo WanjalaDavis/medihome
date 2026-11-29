@@ -65,9 +65,9 @@ app.use((err,req,res,next)=>{console.error(err);if(err instanceof require('multe
 const server=http.createServer(app);
 const io=new Server(server,{maxHttpBufferSize:1e6,serveClient:true});
 app.set('io',io);
-const {pairAllowed}=chat;
+const {pairAllowed,providerActive}=chat;
 io.engine.use(sessionMiddleware);
-io.use(async(socket,next)=>{try{const origin=socket.handshake.headers.origin,host=socket.request.headers.host;if(origin&&new URL(origin).host!==host)return next(new Error('Cross-origin socket connections are not allowed.'));const u=socket.request.session?.user;if(!u||!['patient','professional'].includes(u.role))return next(new Error('Sign in with a patient or professional account.'));if(u.role==='professional'){const [verified]=await db.execute("SELECT user_id FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[u.id]);if(!verified.length)return next(new Error('Professional verification is required for chat.'));}socket.user=u;next();}catch(e){next(e);}});
+io.use(async(socket,next)=>{try{const origin=socket.handshake.headers.origin,host=socket.request.headers.host;if(origin&&new URL(origin).host!==host)return next(new Error('Cross-origin socket connections are not allowed.'));const u=socket.request.session?.user;if(!u||!['patient','professional','pharmacy','institution'].includes(u.role))return next(new Error('Sign in with a patient or approved provider account.'));if(u.role!=='patient'&&!await providerActive(u.id,u.role))return next(new Error('Provider approval is required for chat.'));socket.user=u;next();}catch(e){next(e);}});
 io.on('connection',socket=>{
  const me=Number(socket.user.id);socket.join('user:'+me);
  socket.on('chat:join',async data=>{try{if(await pairAllowed(me,Number(data?.peerId)))socket.join('pair:'+Math.min(me,Number(data.peerId))+':'+Math.max(me,Number(data.peerId)));}catch{}});

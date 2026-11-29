@@ -4,27 +4,24 @@ const {requireAuth}=require('../middleware/auth');
 const {verifyCsrfToken}=require('../middleware/csrf');
 const db=require('../config/db');
 const dir=path.join(__dirname,'..','storage','chat');fs.mkdirSync(dir,{recursive:true});
-const allowed={
- 'image/jpeg':'image','image/png':'image','image/webp':'image','image/gif':'image',
- 'application/pdf':'document','application/msword':'document','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'document',
- 'application/vnd.ms-excel':'document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'document',
- 'audio/webm':'audio','audio/ogg':'audio','audio/mp4':'audio','audio/mpeg':'audio'
-};
+const allowed={'image/jpeg':'image','image/png':'image','image/webp':'image','image/gif':'image','application/pdf':'document','application/msword':'document','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'document','application/vnd.ms-excel':'document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'document','audio/webm':'audio','audio/ogg':'audio','audio/mp4':'audio','audio/mpeg':'audio'};
 const upload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,dir),filename:(_r,f,cb)=>cb(null,crypto.randomUUID()+path.extname(f.originalname).toLowerCase().slice(0,10))}),limits:{fileSize:20*1024*1024,files:1},fileFilter:(_r,f,cb)=>allowed[f.mimetype]?cb(null,true):cb(new Error('Unsupported attachment. Use an image, PDF, Word/Excel document or voice note.'))});
-async function verifiedProfessional(id){const [rows]=await db.execute("SELECT user_id FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[id]);return rows.length>0;}
+const roles=['patient','professional','pharmacy','institution'];
+async function providerActive(id,role){
+ if(role==='professional'){const [r]=await db.execute("SELECT user_id FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[id]);return r.length>0;}
+ if(role==='pharmacy'){const [r]=await db.execute("SELECT owner_user_id FROM pharmacies WHERE owner_user_id=? AND approval_status='approved'",[id]);return r.length>0;}
+ if(role==='institution'){const [r]=await db.execute("SELECT owner_user_id FROM institutions WHERE owner_user_id=? AND approval_status='approved'",[id]);return r.length>0;}
+ return false;
+}
 async function pairAllowed(a,b){
  if(!Number.isSafeInteger(Number(b))||Number(a)===Number(b))return false;
- const [[u]]=await db.execute("SELECT id,role,account_status FROM users WHERE id=? LIMIT 1",[b]);
- if(!u||u.account_status!=='active')return false;
  const [[me]]=await db.execute("SELECT id,role,account_status FROM users WHERE id=? LIMIT 1",[a]);
- if(!me||me.account_status!=='active')return false;
- if(me.role==='patient'&&u.role==='professional'){
-  const [v]=await db.execute("SELECT user_id FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[b]);return v.length>0;
- }
- if(me.role==='professional'&&u.role==='patient'){
-  const [v]=await db.execute("SELECT user_id FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[a]);return v.length>0;
- }
- return false;
+ const [[peer]]=await db.execute("SELECT id,role,account_status FROM users WHERE id=? LIMIT 1",[b]);
+ if(!me||!peer||me.account_status!=='active'||peer.account_status!=='active'||!roles.includes(me.role)||!roles.includes(peer.role))return false;
+ if(me.role==='patient'&&peer.role==='patient')return false;
+ if(me.role!=='patient'&&!await providerActive(a,me.role))return false;
+ if(peer.role!=='patient'&&!await providerActive(b,peer.role))return false;
+ return (me.role==='patient'&&peer.role!=='patient')||(me.role!=='patient'&&peer.role==='patient');
 }
 function jsonError(res,status,message){return res.status(status).json({error:message});}
 function validSignature(file){
@@ -40,34 +37,40 @@ function validSignature(file){
  return false;
 }
 router.get('/',requireAuth,async(req,res,next)=>{try{
- const role=req.session.user.role;if(!['patient','professional'].includes(role)||(role==='professional'&&!await verifiedProfessional(req.session.user.id)))return res.status(403).render('error',{title:'Messaging unavailable',message:'Messaging is available only to patients and verified medical professionals.'});
+ const role=req.session.user.role;if(!roles.includes(role)||(role!=='patient'&&!await providerActive(req.session.user.id,role)))return res.status(403).render('error',{title:'Messaging unavailable',message:'Messaging is available to patients and approved healthcare providers.'});
  const [threads]=await db.execute(`SELECT u.id,u.full_name,u.role,pp.profession,pp.specialization,m.body,m.message_type,m.created_at,m.sender_id,m.attachment_name
- FROM users u LEFT JOIN professional_profiles pp ON pp.user_id=u.id
- JOIN messages m ON m.id=(SELECT mm.id FROM messages mm WHERE (mm.sender_id=u.id AND mm.recipient_id=?) OR (mm.sender_id=? AND mm.recipient_id=u.id) ORDER BY mm.id DESC LIMIT 1)
- WHERE u.id<>? AND u.account_status='active'
- AND ((?='patient' AND u.role='professional' AND pp.verification_status='verified') OR (?='professional' AND u.role='patient'))
+ FROM users u JOIN messages m ON m.id=(SELECT mm.id FROM messages mm WHERE (mm.sender_id=u.id AND mm.recipient_id=?) OR (mm.sender_id=? AND mm.recipient_id=u.id) ORDER BY mm.id DESC LIMIT 1)
+ LEFT JOIN professional_profiles pp ON pp.user_id=u.id
+ WHERE u.id<>? AND u.account_status='active' AND ((?='patient' AND u.role IN ('professional','pharmacy','institution')) OR (?<>'patient' AND u.role='patient'))
  ORDER BY m.created_at DESC LIMIT 100`,[req.session.user.id,req.session.user.id,req.session.user.id,role,role]);
  res.render('account/messages',{title:'Messages',threads});
  }catch(e){next(e);}});
 router.get('/contacts',requireAuth,async(req,res,next)=>{try{
  const q=String(req.query.q||'').trim().slice(0,100);if(q.length<2)return res.json({contacts:[]});
- const role=req.session.user.role;if(!['patient','professional'].includes(role)||(role==='professional'&&!await verifiedProfessional(req.session.user.id)))return jsonError(res,403,'Messaging is available only to patients and verified medical professionals.');let sql,params;
- if(role==='patient'){sql=`SELECT u.id,u.full_name,u.email,u.role,p.profession,p.specialization FROM users u JOIN professional_profiles p ON p.user_id=u.id WHERE u.role='professional' AND u.account_status='active' AND p.verification_status='verified' AND (u.full_name LIKE ? OR u.email LIKE ? OR p.profession LIKE ? OR p.specialization LIKE ?) ORDER BY u.full_name LIMIT 20`;params=Array(4).fill('%'+q+'%');}
- else if(role==='professional'){sql=`SELECT id,full_name,email,role,NULL AS profession,NULL AS specialization FROM users WHERE role='patient' AND account_status='active' AND (full_name LIKE ? OR email LIKE ?) ORDER BY full_name LIMIT 20`;params=Array(2).fill('%'+q+'%');}
- else return jsonError(res,403,'Messaging is only available to patients and verified professionals.');
+ const role=req.session.user.role;if(!roles.includes(role)||(role!=='patient'&&!await providerActive(req.session.user.id,role)))return jsonError(res,403,'Messaging is available to patients and approved healthcare providers.');
+ let sql,params;
+ if(role==='patient'){
+ sql=`SELECT u.id,u.full_name,u.email,u.role,pp.profession,pp.specialization,ph.name AS organisation_name FROM users u
+ LEFT JOIN professional_profiles pp ON pp.user_id=u.id LEFT JOIN pharmacies ph ON ph.owner_user_id=u.id LEFT JOIN institutions ins ON ins.owner_user_id=u.id
+ WHERE u.account_status='active' AND ((u.role='professional' AND pp.verification_status='verified') OR (u.role='pharmacy' AND ph.approval_status='approved') OR (u.role='institution' AND ins.approval_status='approved'))
+ AND (u.full_name LIKE ? OR u.email LIKE ? OR pp.profession LIKE ? OR pp.specialization LIKE ? OR ph.name LIKE ? OR ins.name LIKE ?)
+ ORDER BY u.full_name LIMIT 25`;params=Array(6).fill('%'+q+'%');
+ }else{
+ sql=`SELECT id,full_name,email,role,NULL AS profession,NULL AS specialization,NULL AS organisation_name FROM users WHERE role='patient' AND account_status='active' AND (full_name LIKE ? OR email LIKE ?) ORDER BY full_name LIMIT 25`;params=Array(2).fill('%'+q+'%');
+ }
  const [contacts]=await db.execute(sql,params);res.json({contacts});
  }catch(e){next(e);}});
 router.get('/history/:userId',requireAuth,async(req,res,next)=>{try{
  const other=Number(req.params.userId);if(!await pairAllowed(req.session.user.id,other))return jsonError(res,403,'This chat is not available.');
  await db.execute('UPDATE messages SET read_at=COALESCE(read_at,NOW()) WHERE sender_id=? AND recipient_id=?',[other,req.session.user.id]);
  const io=req.app.get('io');if(io)io.to('user:'+other).emit('chat:read',{by:Number(req.session.user.id)});
- const [rows]=await db.execute(`SELECT id,sender_id,recipient_id,body,message_type,attachment_name,attachment_mime,created_at,read_at FROM messages WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?) ORDER BY id DESC LIMIT 100`,[req.session.user.id,other,other,req.session.user.id]);
+ const [rows]=await db.execute('SELECT id,sender_id,recipient_id,body,message_type,attachment_name,attachment_mime,created_at,read_at FROM messages WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?) ORDER BY id DESC LIMIT 100',[req.session.user.id,other,other,req.session.user.id]);
  res.json({messages:rows.reverse().map(m=>({...m,attachment_url:m.attachment_name?'/messages/files/'+m.id:null}))});
  }catch(e){next(e);}});
 router.post('/send',requireAuth,upload.single('attachment'),verifyCsrfToken,async(req,res,next)=>{let file=req.file;try{
  const recipient=Number(req.body.recipient_id),body=String(req.body.body||'').trim().slice(0,5000);
- if(!await pairAllowed(req.session.user.id,recipient)){if(file)fs.unlink(file.path,()=>{});return jsonError(res,403,'You can only message patients and verified medical professionals.');}
- if(!body&&!file){return jsonError(res,400,'Write a message or attach a file.');}
+ if(!await pairAllowed(req.session.user.id,recipient)){if(file)fs.unlink(file.path,()=>{});return jsonError(res,403,'You can only message patients and approved healthcare providers.');}
+ if(!body&&!file)return jsonError(res,400,'Write a message or attach a file.');
  if(file&&!validSignature(file)){fs.unlink(file.path,()=>{});return jsonError(res,400,'The uploaded file content does not match its file type.');}
  const type=file?allowed[file.mimetype]:'text';
  const [result]=await db.execute('INSERT INTO messages(sender_id,recipient_id,subject,body,message_type,attachment_path,attachment_name,attachment_mime,attachment_size) VALUES(?,?,?,?,?,?,?,?,?)',[req.session.user.id,recipient,'Chat',body,type,file?path.basename(file.path):null,file?path.basename(file.originalname).slice(0,180):null,file?file.mimetype:null,file?file.size:null]);
@@ -84,4 +87,4 @@ router.get('/files/:id',requireAuth,async(req,res,next)=>{try{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");res.setHeader('Content-Disposition',(m.attachment_mime.startsWith('image/')||m.attachment_mime.startsWith('audio/'))?'inline; filename="'+encodeURIComponent(m.attachment_name)+'"':'attachment; filename="'+encodeURIComponent(m.attachment_name)+'"');res.type(m.attachment_mime);fs.createReadStream(target).pipe(res);
  }catch(e){next(e);}});
 router.use((err,req,res,next)=>{if(err instanceof multer.MulterError)return jsonError(res,err.code==='LIMIT_FILE_SIZE'?413:400,err.code==='LIMIT_FILE_SIZE'?'Attachments must be 20 MB or smaller.':'The attachment could not be uploaded.');if(err)return jsonError(res,400,err.message||'The attachment could not be processed.');next();});
-module.exports={router,pairAllowed};
+module.exports={router,pairAllowed,providerActive};
