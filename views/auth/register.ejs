@@ -1,0 +1,30 @@
+<%- include('../partials/head') %>
+<div class="auth-shell register-shell">
+  <section class="auth-art">
+    <a class="brand brand-light" href="/"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a>
+    <div class="auth-art-content">
+      <span class="eyebrow text-white-50">A HEALTHIER WAY FORWARD</span>
+      <h1>Care that<br>comes <span>closer.</span></h1>
+      <p>Join a connected healthcare ecosystem built around people, trust and access. Your journey starts with one simple account.</p>
+      <div class="register-benefits"><div><i class="bi bi-check-circle-fill"></i> Discover trusted healthcare providers</div><div><i class="bi bi-check-circle-fill"></i> Access care from the comfort of home</div><div><i class="bi bi-check-circle-fill"></i> Shop medicines from verified pharmacies</div><div><i class="bi bi-check-circle-fill"></i> Keep your healthcare journey connected</div></div>
+      <div class="auth-mini-quote"><i class="bi bi-quote"></i><span>Healthcare should be easier to reach, easier to understand and centred on you.</span></div>
+    </div>
+    <div class="auth-art-footer">MediHome · Healthcare, connected.</div>
+  </section>
+  <main class="auth-main"><div class="auth-form-wrap register-form">
+    <div class="auth-mobile-brand"><a class="brand" href="/"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a></div>
+    <div class="auth-heading"><span class="eyebrow">GET STARTED FOR FREE</span><h2>Create your account<span class="heading-period">.</span></h2><p>Every new account starts as a patient. You can apply for other roles later.</p></div>
+    <%- include('../partials/alerts') %>
+    <form action="/register" method="POST" class="auth-form" id="registerForm">
+      <div class="mb-3"><label class="form-label" for="full_name">Full name</label><div class="input-icon"><i class="bi bi-person"></i><input id="full_name" class="form-control" name="full_name" placeholder="Your full name" autocomplete="name" maxlength="120" required></div></div>
+      <div class="row g-3"><div class="col-md-6"><div class="mb-3"><label class="form-label" for="register_email">Email address</label><div class="input-icon"><i class="bi bi-envelope"></i><input id="register_email" class="form-control" type="email" name="email" placeholder="you@example.com" autocomplete="email" required></div></div></div><div class="col-md-6"><div class="mb-3"><label class="form-label" for="phone">Phone number</label><div class="input-icon"><i class="bi bi-phone"></i><input id="phone" class="form-control" name="phone" placeholder="+254 7XX XXX XXX" autocomplete="tel" required></div></div></div></div>
+      <div class="mb-3"><label class="form-label" for="register_password">Create password</label><div class="input-icon"><i class="bi bi-lock"></i><input id="register_password" class="form-control password-field" type="password" name="password" placeholder="At least 10 characters" minlength="10" autocomplete="new-password" required><button class="password-toggle" type="button" aria-label="Show password"><i class="bi bi-eye"></i></button></div><div class="password-strength mt-2"><div class="strength-track"><span id="strengthBar"></span></div><small id="strengthText">Use 10+ characters with a mix of letters, numbers and symbols.</small></div></div>
+      <div class="mb-3"><label class="form-label" for="confirm_password">Confirm password</label><div class="input-icon"><i class="bi bi-shield-lock"></i><input id="confirm_password" class="form-control password-field" type="password" name="confirm_password" placeholder="Re-enter your password" autocomplete="new-password" required><button class="password-toggle" type="button" aria-label="Show password"><i class="bi bi-eye"></i></button></div><small class="match-hint" id="matchHint"></small></div>
+      <div class="form-check mb-4"><input class="form-check-input" type="checkbox" required id="terms"><label class="form-check-label small text-muted" for="terms">I agree to the Terms of Service and Privacy Policy.</label></div>
+      <button class="btn btn-primary btn-lg w-100 rounded-3">Create my patient account <i class="bi bi-arrow-right ms-2"></i></button>
+    </form>
+    <p class="auth-switch">Already have an account? <a href="/login">Sign in</a></p>
+    <p class="auth-legal">Professional, pharmacy and institution applications are reviewed separately before activation.</p>
+  </div></main>
+</div>
+<%- include('../partials/footer') %>

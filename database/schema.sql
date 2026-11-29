@@ -1,0 +1,136 @@
+CREATE DATABASE IF NOT EXISTS medihome_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE medihome_db;
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  phone VARCHAR(25) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('patient','professional','pharmacy','institution','admin') NOT NULL DEFAULT 'patient',
+  account_status ENUM('active','pending','suspended','rejected') NOT NULL DEFAULT 'active',
+  email_verified_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_users_role_status (role, account_status)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS professional_profiles (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  profession VARCHAR(80) NOT NULL,
+  registration_number VARCHAR(100) NOT NULL,
+  regulator VARCHAR(120) NOT NULL,
+  specialization VARCHAR(120) NULL,
+  licence_document VARCHAR(255) NULL,
+  verification_status ENUM('pending','under_review','verified','rejected') NOT NULL DEFAULT 'pending',
+  verified_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_prof_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS institutions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  owner_user_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(180) NOT NULL,
+  institution_type ENUM('hospital','clinic','medical_centre','other') NOT NULL,
+  registration_number VARCHAR(100) NOT NULL,
+  address VARCHAR(255) NOT NULL,
+  latitude DECIMAL(10,7) NULL,
+  longitude DECIMAL(10,7) NULL,
+  approval_status ENUM('pending','under_review','approved','rejected') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (owner_user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS pharmacies (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  owner_user_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(180) NOT NULL,
+  licence_number VARCHAR(100) NOT NULL,
+  address VARCHAR(255) NOT NULL,
+  latitude DECIMAL(10,7) NULL,
+  longitude DECIMAL(10,7) NULL,
+  approval_status ENUM('pending','under_review','approved','rejected') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (owner_user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS appointments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  patient_id BIGINT UNSIGNED NOT NULL,
+  provider_user_id BIGINT UNSIGNED NULL,
+  institution_id BIGINT UNSIGNED NULL,
+  appointment_at DATETIME NOT NULL,
+  reason TEXT NULL,
+  status ENUM('pending','confirmed','completed','cancelled') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (patient_id) REFERENCES users(id),
+  FOREIGN KEY (provider_user_id) REFERENCES users(id),
+  FOREIGN KEY (institution_id) REFERENCES institutions(id),
+  INDEX idx_appointment_patient (patient_id, appointment_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS home_visit_requests (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  patient_id BIGINT UNSIGNED NOT NULL,
+  profession_needed VARCHAR(80) NOT NULL,
+  service_description TEXT NOT NULL,
+  address VARCHAR(255) NOT NULL,
+  latitude DECIMAL(10,7) NULL,
+  longitude DECIMAL(10,7) NULL,
+  preferred_at DATETIME NULL,
+  status ENUM('pending','matched','accepted','in_progress','completed','cancelled') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (patient_id) REFERENCES users(id),
+  INDEX idx_visit_status (status)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS medicine_products (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  pharmacy_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(180) NOT NULL,
+  description TEXT NULL,
+  price DECIMAL(10,2) NOT NULL,
+  stock_quantity INT UNSIGNED NOT NULL DEFAULT 0,
+  requires_prescription BOOLEAN NOT NULL DEFAULT FALSE,
+  status ENUM('active','inactive') NOT NULL DEFAULT 'active',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id),
+  INDEX idx_medicine_name (name)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS medicine_orders (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  patient_id BIGINT UNSIGNED NOT NULL,
+  pharmacy_id BIGINT UNSIGNED NOT NULL,
+  total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  status ENUM('pending','confirmed','processing','dispatched','completed','cancelled') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (patient_id) REFERENCES users(id),
+  FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS medical_records (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  patient_id BIGINT UNSIGNED NOT NULL,
+  author_user_id BIGINT UNSIGNED NOT NULL,
+  record_type VARCHAR(80) NOT NULL,
+  title VARCHAR(180) NOT NULL,
+  clinical_notes TEXT NOT NULL,
+  consent_recorded_at DATETIME NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (patient_id) REFERENCES users(id),
+  FOREIGN KEY (author_user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  actor_user_id BIGINT UNSIGNED NULL,
+  action VARCHAR(120) NOT NULL,
+  entity_type VARCHAR(80) NULL,
+  entity_id BIGINT UNSIGNED NULL,
+  ip_address VARCHAR(45) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
