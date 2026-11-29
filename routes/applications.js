@@ -29,8 +29,36 @@ const upload = multer({
 router.get('/', requireAuth, async (req, res, next) => {
   try {
     if (req.session.user.role === 'admin') return res.redirect('/admin');
-    const [rows] = await db.execute('SELECT * FROM provider_applications WHERE user_id=? ORDER BY created_at DESC LIMIT 1', [req.session.user.id]);
-    res.render('applications/index', { title: 'Join the MediHome network', application: rows[0] || null });
+    const userId = req.session.user.id;
+    const [rows] = await db.execute('SELECT * FROM provider_applications WHERE user_id=? ORDER BY created_at DESC LIMIT 1', [userId]);
+    let application = rows[0] || null;
+
+    // Older/demo provider accounts may have a provider profile but no
+    // provider_applications row. Show their real verification state instead
+    // of presenting an upload form that can never be submitted by that role.
+    if (!application && req.session.user.role === 'pharmacy') {
+      const [profiles] = await db.execute(
+        'SELECT id,licence_number AS registration_number,address,approval_status AS status,created_at FROM pharmacies WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 1',
+        [userId]
+      );
+      if (profiles[0]) application = { ...profiles[0], kind: 'pharmacy', review_notes: null };
+    } else if (!application && req.session.user.role === 'institution') {
+      const [profiles] = await db.execute(
+        'SELECT id,registration_number,address,approval_status AS status,created_at FROM institutions WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 1',
+        [userId]
+      );
+      if (profiles[0]) application = { ...profiles[0], kind: 'institution', review_notes: null };
+    } else if (!application && req.session.user.role === 'professional') {
+      const [profiles] = await db.execute(
+        'SELECT id,registration_number,verification_status AS status,created_at FROM professional_profiles WHERE user_id=? LIMIT 1',
+        [userId]
+      );
+      if (profiles[0]) application = { ...profiles[0], kind: 'professional', address: null, review_notes: null };
+    }
+    if (!application && ['pharmacy','institution','professional'].includes(req.session.user.role)) {
+      application = { kind: req.session.user.role, status: 'record_missing', created_at: new Date(), review_notes: null };
+    }
+    res.render('applications/index', { title: 'Join the MediHome network', application });
   } catch (err) { next(err); }
 });
 
@@ -43,7 +71,28 @@ router.post('/', requireAuth, upload.single('licence_document'), verifyCsrfToken
   let savedFile = req.file?.path;
   try {
     if (req.session.user.role !== 'patient') {
-      req.flash('error', 'An application has already been submitted for this account.');
+      if (savedFile) fs.unlink(savedFile, () => {});
+      const [existing] = await db.execute(
+        'SELECT status FROM provider_applications WHERE user_id=? ORDER BY created_at DESC LIMIT 1',
+        [req.session.user.id]
+      );
+      const profileTable = req.session.user.role === 'pharmacy' ? 'pharmacies'
+        : req.session.user.role === 'institution' ? 'institutions'
+        : req.session.user.role === 'professional' ? 'professional_profiles' : null;
+      let profileStatus = null;
+      if (profileTable) {
+        const statusColumn = profileTable === 'professional_profiles' ? 'verification_status' : 'approval_status';
+        const ownerColumn = profileTable === 'professional_profiles' ? 'user_id' : 'owner_user_id';
+        const [profiles] = await db.execute(
+          `SELECT ${statusColumn} AS status FROM ${profileTable} WHERE ${ownerColumn}=? ORDER BY created_at DESC LIMIT 1`,
+          [req.session.user.id]
+        );
+        profileStatus = profiles[0]?.status || null;
+      }
+      const currentStatus = existing[0]?.status || profileStatus;
+      req.flash('info', currentStatus
+        ? `Your ${req.session.user.role} registration is already on file. Verification status: ${currentStatus.replace('_',' ')}. You do not need to upload the documents again.`
+        : 'This account is already registered as a provider. Please contact MediHome support so the existing registration can be linked to its verification record.');
       return res.redirect('/apply');
     }
     const errors = validationResult(req);

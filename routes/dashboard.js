@@ -15,8 +15,21 @@ router.get('/',requireAuth,async(req,res,next)=>{
    return res.render('dashboards/index',{title:'Overview',stats});
   }
   const [applications]=await db.execute('SELECT * FROM provider_applications WHERE user_id=? ORDER BY created_at DESC LIMIT 1',[user.id]);
-  const application=applications[0];
-  if(!application||application.status!=='approved')return res.redirect('/apply');
+  let application=applications[0]||null;
+  // Keep legacy provider profiles in sync with the application workflow.
+  // This prevents an already-approved pharmacy from being trapped on /apply
+  // when its profile predates provider_applications.
+  if(!application&&user.role==='pharmacy'){
+   const [profiles]=await db.execute("SELECT approval_status AS status FROM pharmacies WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 1",[user.id]);
+   if(profiles[0])application=profiles[0];
+  }else if(!application&&user.role==='institution'){
+   const [profiles]=await db.execute("SELECT approval_status AS status FROM institutions WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 1",[user.id]);
+   if(profiles[0])application=profiles[0];
+  }else if(!application&&user.role==='professional'){
+   const [profiles]=await db.execute("SELECT verification_status AS status FROM professional_profiles WHERE user_id=? LIMIT 1",[user.id]);
+   if(profiles[0])application=profiles[0];
+  }
+  if(!application||!['approved','verified'].includes(application.status))return res.redirect('/apply');
   let pharmacyAccount=null;let providerName=user.name,stats={primary:0,secondary:0,tertiary:0},labels={primary:'Appointments',secondary:'Orders',tertiary:'Home visit requests'};
   if(user.role==='professional'){
    const [[appointments]]=await db.execute('SELECT COUNT(*) AS total FROM appointments WHERE provider_user_id=?',[user.id]);

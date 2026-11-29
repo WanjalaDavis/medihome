@@ -23,6 +23,9 @@ const db=require('../config/db');
  const sampleOrder={id:1,total_amount:250,status:'pending',payment_status:'unpaid',delivery_address:'Test address',created_at:new Date(),prescription_status:'pending',prescription_review_note:null,pharmacy_name:'Sample Pharmacy',items:'Test medicine × 1',customer_note:null,patient_name:'Sample Patient',patient_phone:'0700000000',prescription_original_name:'sample.pdf',prescription_mime_type:'application/pdf',has_prescription_item:1};
  const views=[
   ['applications/index.ejs',{application:null}],
+  ['applications/index.ejs',{application:{kind:'pharmacy',status:'pending',created_at:new Date(),review_notes:null}}],
+  ['applications/index.ejs',{application:{kind:'pharmacy',status:'approved',created_at:new Date(),review_notes:null}}],
+  ['applications/index.ejs',{application:{kind:'pharmacy',status:'record_missing',created_at:new Date(),review_notes:null}}],
   ['admin/index.ejs',{metrics:{users:0,patients:0,professionals:0,pending:0,pharmacies:0,institutions:0,pendingUsers:0,pendingProfessionals:0,pendingPharmacies:0,pendingInstitutions:0},charts:{roles:[0,0,0,0,0],months:[],registrations:[],appointments:[0,0,0,0]},recentUsers:[],professionalQueue:[{id:1,full_name:'Sample Professional',email:'professional@example.test',profession:'Nurse',regulator:'NCK',registration_number:'TEST-1',verification_status:'pending'}],pharmacyQueue:[{id:2,name:'Sample Pharmacy',registration_number:'PH-1'}],institutionQueue:[{id:3,name:'Sample Clinic',category:'clinic',registration_number:'CL-1'}]}],
   ['dashboards/provider.ejs',{role:'professional',providerName:'Sample Practice',stats:{primary:0,secondary:0,tertiary:0},labels:{primary:'Appointments',secondary:'Messages',tertiary:'Consultations'}}],
   ['marketplace/index.ejs',{products:[],search:''}],
