@@ -18,8 +18,9 @@ Integrated digital healthcare marketplace and home healthcare platform.
 8. Apply the M-Pesa payment migration: npm run migrate:payments.
 9. Apply the medicine order tracking migration: npm run migrate:tracking.
 10. Apply courier and live-delivery schema: npm run migrate:delivery.
-11. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
-12. Start the app: npm run dev, then visit http://localhost:3000.
+11. Apply private messaging schema: npm run migrate:chat.
+12. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
+13. Start the app: npm run dev, then visit http://localhost:3000.
 
 ## Provider verification
 All public signups create patient accounts. A signed-in patient can submit a professional, pharmacy or institution application at /apply. Applications require a current PDF/JPG/PNG licence document (max 5 MB), stored in storage/applications outside the public web root. Administrators review the application and can securely open its document from the admin verification queue. Approval activates the account; rejection prevents provider access.
@@ -63,6 +64,17 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - Only active professional accounts with a verified professional profile appear in the patient directory.
 - Appointment notifications are currently in-app only; SMS, email reminders, calendar sync and availability-slot management are not yet integrated.
 
+## Patient-professional messaging and calls
+- The /messages workspace uses a WhatsApp-inspired two-pane layout with searchable contacts and recent conversations.
+- Patient accounts can search active, verified medical professionals by name, email, profession or speciality. Verified professionals can search active patient accounts by name or email.
+- Server-side authorization restricts every conversation, history request, attachment download, real-time message and call signal to a patient ↔ verified-professional pair. Pharmacy, institution, admin, unverified professional and patient-to-patient conversations are blocked.
+- Text messages are delivered in real time with Socket.IO. Opening a conversation records read timestamps and sends read receipts.
+- Images, PDF, Word and Excel documents can be shared. Voice notes are recorded in the browser with MediaRecorder. Attachments are limited to 20 MB, checked against file signatures where supported, and stored under storage/chat outside the public static directory. Downloads require an authenticated participant session.
+- Audio and video calls use browser WebRTC with authenticated Socket.IO signaling and Google STUN servers. Both users must be online in the chat, grant microphone/camera permission and use HTTPS (localhost is allowed for local development).
+- STUN-only calling may fail on restrictive networks or some mobile carriers. A TURN relay service, call notifications/ringing outside the chat page, call history, recording consent workflow and real-device network testing are still required before production.
+- Chat attachments are private to the two participants but are not end-to-end encrypted. Production should add encrypted object storage, malware scanning, retention/deletion controls, abuse reporting, privacy notices and healthcare-specific communication policies.
+- Run npm run migrate:chat after updating an existing database. Run npm run test:chat to verify patient/professional eligibility rules.
+
 ## Security notes
 - Session forms use session-bound CSRF tokens; multipart prescription uploads validate the token after Multer has parsed the form.
 - Prescription files and provider application documents are stored outside the public web root and are not committed to Git.
@@ -85,5 +97,7 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - npm run migrate:delivery — adds courier accounts, delivery assignments, patient handover PINs and GPS storage.
 - npm run create-courier — creates a courier account from the local administrator terminal; the password is entered without echoing.
 - npm run test:delivery — checks courier assignment, PIN encryption/hash verification, GPS coordinate persistence and ownership in a rolled-back test transaction.
+- npm run migrate:chat — adds message attachment metadata and chat message types.
+- npm run test:chat — verifies patient-to-verified-professional access and blocks patient-to-patient, pharmacy and unverified-professional chats.
 - npm run test:tracking — checks order timeline persistence and patient-owned order lookup in a rolled-back test transaction.
 - npm audit — checks dependency advisories.

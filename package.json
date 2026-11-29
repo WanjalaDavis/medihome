@@ -23,7 +23,9 @@
     "migrate:delivery": "node scripts/migrate-live-delivery.js",
     "create-courier": "node scripts/create-courier.js",
     "test:delivery": "node scripts/test-live-delivery.js",
-    "migrate:account-features": "node scripts/migrate-account-features.js"
+    "migrate:account-features": "node scripts/migrate-account-features.js",
+    "migrate:chat": "node scripts/migrate-chat.js",
+    "test:chat": "node scripts/test-chat-policy.js"
   },
   "engines": {
     "node": ">=20"
@@ -40,7 +42,8 @@
     "express-validator": "^7.2.1",
     "helmet": "^8.0.0",
     "multer": "^2.5.0",
-    "mysql2": "^3.24.6"
+    "mysql2": "^3.24.6",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

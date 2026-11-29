@@ -8,3 +8,5 @@ storage/prescriptions/*
 !storage/prescriptions/.gitkeep
 uploads/*
 !uploads/.gitkeep
+storage/chat/*
+!storage/chat/.gitkeep

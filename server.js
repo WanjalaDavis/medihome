@@ -1,5 +1,7 @@
 ﻿require('dotenv').config();
 const express=require('express');
+const http=require('http');
+const {Server}=require('socket.io');
 const session=require('express-session');
 const MySQLStore=require('express-mysql-session')(session);
 const helmet=require('helmet');
@@ -17,7 +19,8 @@ app.use(express.json({limit:'1mb'}));
 app.use(express.static(path.join(__dirname,'public')));
 app.use(rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:'draft-7',legacyHeaders:false}));
 const sessionStore=new MySQLStore({host:process.env.DB_HOST||'127.0.0.1',port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER||'root',password:process.env.DB_PASSWORD||'',database:process.env.DB_NAME||'medihome_db',createDatabaseTable:true});
-app.use(session({name:'medihome.sid',secret:process.env.SESSION_SECRET||'development-only-change-this-secret',store:sessionStore,resave:false,saveUninitialized:false,cookie:{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',maxAge:1000*60*60*8}}));
+const sessionMiddleware=session({name:'medihome.sid',secret:process.env.SESSION_SECRET||'development-only-change-this-secret',store:sessionStore,resave:false,saveUninitialized:false,cookie:{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',maxAge:1000*60*60*8}});
+app.use(sessionMiddleware);
 app.use(flash());
 app.use((req,res,next)=>{res.locals.currentUser=req.session.user||null;res.locals.success=req.flash('success');res.locals.error=req.flash('error');next();});
 app.use(require('./middleware/csrf').issueAndProtectCsrf);
@@ -29,6 +32,8 @@ app.use('/',require('./routes/delivery'));
 app.use('/appointments',require('./routes/appointments'));
 app.use('/provider',require('./routes/provider'));
 app.use('/payments',require('./routes/payments'));
+const chat=require('./routes/chat');
+app.use('/messages',chat.router);
 app.use('/',require('./routes/account'));
 app.use('/dashboard',require('./routes/dashboard'));
 app.use('/admin',require('./routes/admin'));
@@ -36,7 +41,21 @@ app.get('/',(req,res)=>res.render('home',{title:'Healthcare, connected.'}));
 app.get('/health',async(req,res)=>{try{await db.query('SELECT 1');res.json({status:'ok',database:'connected'});}catch(err){res.status(503).json({status:'error',database:'unavailable'});}});
 app.use((req,res)=>res.status(404).render('error',{title:'Page not found',message:'The page you are looking for does not exist.'}));
 app.use((err,req,res,next)=>{console.error(err);if(err instanceof require('multer').MulterError){req.flash('error',err.code==='LIMIT_FILE_SIZE'?'The document must be 5 MB or smaller.':'The document upload could not be completed.');return res.redirect('/apply');}if(err.message&&err.message.startsWith('Upload a PDF')){req.flash('error',err.message);return res.redirect('/apply');}res.status(500).render('error',{title:'Something went wrong',message:'Please try again. If the problem persists, contact support.'});});
-app.listen(PORT,()=>console.log(`MediHome running at http://localhost:${PORT}`));
+const server=http.createServer(app);
+const io=new Server(server,{maxHttpBufferSize:1e6,serveClient:true});
+app.set('io',io);
+const {pairAllowed}=chat;
+io.engine.use(sessionMiddleware);
+io.use(async(socket,next)=>{try{const origin=socket.handshake.headers.origin,host=socket.request.headers.host;if(origin&&new URL(origin).host!==host)return next(new Error('Cross-origin socket connections are not allowed.'));const u=socket.request.session?.user;if(!u||!['patient','professional'].includes(u.role))return next(new Error('Sign in with a patient or professional account.'));if(u.role==='professional'){const [verified]=await db.execute("SELECT user_id FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[u.id]);if(!verified.length)return next(new Error('Professional verification is required for chat.'));}socket.user=u;next();}catch(e){next(e);}});
+io.on('connection',socket=>{
+ const me=Number(socket.user.id);socket.join('user:'+me);
+ socket.on('chat:join',async data=>{try{if(await pairAllowed(me,Number(data?.peerId)))socket.join('pair:'+Math.min(me,Number(data.peerId))+':'+Math.max(me,Number(data.peerId)));}catch{}});
+ socket.on('call:invite',async data=>{try{const to=Number(data?.to);if(!await pairAllowed(me,to)||!['audio','video'].includes(data.kind)||!data.offer)return;const [[u]]=await db.execute('SELECT full_name,role FROM users WHERE id=?',[me]);io.to('user:'+to).emit('call:incoming',{from:me,name:u.full_name,role:u.role,kind:data.kind,offer:data.offer});}catch{}});
+ socket.on('call:answer',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to)&&data.answer)io.to('user:'+to).emit('call:answered',{from:me,answer:data.answer});}catch{}});
+ socket.on('call:signal',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to)&&data.candidate)io.to('user:'+to).emit('call:signal',{from:me,candidate:data.candidate});}catch{}});
+ socket.on('call:end',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to))io.to('user:'+to).emit('call:ended',{from:me});}catch{}});
+});
+server.listen(PORT,()=>console.log(`MediHome running at http://localhost:${PORT}`));
 
 
 
