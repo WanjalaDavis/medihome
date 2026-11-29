@@ -12,3 +12,5 @@ storage/chat/*
 !storage/chat/.gitkeep
 storage/medical-documents/*
 !storage/medical-documents/.gitkeep
+
+storage/*.log

@@ -163,3 +163,12 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - A medicine must be marked prescription-only and match the medicine name plus strength exactly. The patient cannot exceed the remaining prescribed quantity across non-cancelled orders.
 - npm run migrate:prescription-checkout — adds the prescription-to-order foreign-key links.
 - npm run test:prescription-checkout — checks exact medicine/strength matching, prescription linkage, prescribed quantity limits, prescription-only enforcement and stock reservation in a rolled-back transaction.
+
+
+## Medication management
+
+Patients can open **/medications** to build personal reminder schedules from active clinician-issued prescription items, record each day's dose as taken or skipped, and submit refill requests to approved pharmacies. Reminder times are personal prompts only; the prescribed medicine, dosage, frequency and duration remain clinician-authored and cannot be changed from this module. A reminder for an expiring prescription must include an end date no later than the prescription expiry.
+
+Refill requests are separate from medicine orders and payments. The patient can request no more than the originally prescribed quantity; requests are limited by the clinician-authorised refill count, and an outstanding request prevents duplicate requests against the same refill allowance. An approved pharmacy reviews each request. Approval does not dispense medicine or automatically charge the patient; the patient must arrange a new marketplace order through the normal pharmacy/payment workflow.
+
+Run `npm run migrate:medications` to create medication schedule, adherence and refill-request tables. Run `npm run test:medications` for the transaction-backed workflow test.

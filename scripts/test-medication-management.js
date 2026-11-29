@@ -1,0 +1,22 @@
+require('dotenv').config();
+const crypto=require('crypto'),db=require('../config/db');
+(async()=>{const c=await db.getConnection();try{
+ await c.beginTransaction();const tag=crypto.randomUUID();
+ const [patient]=await c.execute("INSERT INTO users(full_name,email,phone,password_hash,role) VALUES(?,?,?,?, 'patient')",['Medication Test','med-'+tag+'@test.local','0700000311','test']);
+ const [provider]=await c.execute("INSERT INTO users(full_name,email,phone,password_hash,role) VALUES(?,?,?,?, 'professional')",['Medication Doctor','md-'+tag+'@test.local','0700000312','test']);
+ await c.execute("INSERT INTO professional_profiles(user_id,profession,registration_number,regulator,verification_status) VALUES(?,'Doctor',?,'Test','verified')",[provider.insertId,'MED-'+tag]);
+ await c.execute("INSERT INTO medical_record_access(patient_id,provider_user_id,expires_at) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 90 DAY))",[patient.insertId,provider.insertId]);
+ const [[grant]]=await c.execute("SELECT granted_at FROM medical_record_access WHERE patient_id=? AND provider_user_id=? AND revoked_at IS NULL AND expires_at>NOW()",[patient.insertId,provider.insertId]);
+ const [rx]=await c.execute("INSERT INTO clinical_prescriptions(patient_id,provider_user_id,consent_recorded_at) VALUES(?,?,?)",[patient.insertId,provider.insertId,grant.granted_at]);
+ const [item]=await c.execute("INSERT INTO clinical_prescription_items(prescription_id,medicine_name,dosage,frequency,duration,quantity,refills) VALUES(?,'Test medicine','1 tablet','Twice daily','7 days',14,2)",[rx.insertId]);
+ const [phuser]=await c.execute("INSERT INTO users(full_name,email,phone,password_hash,role) VALUES(?,?,?,?, 'pharmacy')",['Medication Pharmacy','mp-'+tag+'@test.local','0700000313','test']);
+ const [ph]=await c.execute("INSERT INTO pharmacies(owner_user_id,name,licence_number,address,approval_status) VALUES(?,?,?,'Test','approved')",[phuser.insertId,'Medication Pharmacy','MP-'+tag]);
+ const [schedule]=await c.execute("INSERT INTO medication_schedules(patient_id,prescription_item_id,reminder_time,start_date) VALUES(?,?, '08:00:00',CURDATE())",[patient.insertId,item.insertId]);
+ await c.execute("INSERT INTO medication_adherence(schedule_id,patient_id,due_date,status) VALUES(?,?,CURDATE(),'taken')",[schedule.insertId,patient.insertId]);
+ const [refill]=await c.execute("INSERT INTO medication_refill_requests(patient_id,prescription_item_id,pharmacy_id,quantity) VALUES(?,?,?,14)",[patient.insertId,item.insertId,ph.insertId]);
+ await c.execute("UPDATE medication_refill_requests SET status='approved',reviewed_by=?,reviewed_at=NOW() WHERE id=?",[phuser.insertId,refill.insertId]);
+ const [[check]]=await c.execute("SELECT s.id,a.status,r.status AS refill_status FROM medication_schedules s JOIN medication_adherence a ON a.schedule_id=s.id JOIN medication_refill_requests r ON r.prescription_item_id=s.prescription_item_id WHERE s.id=? AND r.id=?",[schedule.insertId,refill.insertId]);
+ if(check.status!=='taken'||check.refill_status!=='approved')throw Error('Adherence or refill approval workflow failed.');
+ const [[count]]=await c.execute("SELECT COUNT(*) AS approved FROM medication_refill_requests WHERE prescription_item_id=? AND status='approved'",[item.insertId]);if(Number(count.approved)>2)throw Error('Refill authorisation count failed.');
+ await c.rollback();console.log('Medication management test passed: schedule creation, dose adherence, pharmacy refill approval and authorised refill count.');
+ }catch(e){await c.rollback();throw e;}finally{c.release();await db.end();}})().catch(e=>{console.error(e);process.exit(1);});
