@@ -9,6 +9,11 @@ const db=require('../config/db');
   const templates=walk(root).filter(x=>x.endsWith('.ejs'));
   for(const file of templates)ejs.compile(fs.readFileSync(file,'utf8'),{filename:file});
   console.log('EJS templates compiled:',templates.length);
+  const viewRoot=path.join(__dirname,'..','views');
+  const common={title:'Test',currentUser:{name:'Sample Applicant',role:'professional'},success:[],error:[]};
+  await ejs.renderFile(path.join(viewRoot,'applications','index.ejs'),{...common,application:null});
+  await ejs.renderFile(path.join(viewRoot,'dashboards','provider.ejs'),{...common,role:'professional',providerName:'Sample Practice',stats:{primary:0,secondary:0,tertiary:0},labels:{primary:'Appointments',secondary:'Messages',tertiary:'Consultations'}});
+  console.log('Application and approved-provider pages rendered.');
   const checks=[
     'SELECT COUNT(*) AS total FROM provider_applications',
     "SELECT COUNT(*) AS total FROM provider_applications WHERE kind='professional' AND status IN ('pending','under_review')",

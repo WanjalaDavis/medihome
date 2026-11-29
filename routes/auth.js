@@ -1,4 +1,4 @@
-const router = require('express').Router();
+﻿const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const rateLimit = require('express-rate-limit');
 const { body, validationResult } = require('express-validator');
@@ -25,14 +25,14 @@ router.post('/login', loginLimiter, [
     if (!user || !(await bcrypt.compare(req.body.password, user.password_hash))) {
       req.flash('error', 'Invalid email or password.'); return res.redirect('/login');
     }
-    if (user.account_status !== 'active') {
-      req.flash('error', 'Your account is awaiting approval or is not active. Please contact support.');
+    if (user.account_status === 'suspended') {
+      req.flash('error', 'Your account is suspended. Please contact MediHome support.');
       return res.redirect('/login');
     }
     req.session.regenerate(err => {
       if (err) return next(err);
       req.session.user = { id: user.id, name: user.full_name, email: user.email, role: user.role };
-      req.session.save(err2 => err2 ? next(err2) : res.redirect(user.role === 'admin' ? '/admin' : '/dashboard'));
+      req.session.save(err2 => err2 ? next(err2) : res.redirect((user.account_status === 'pending' || user.account_status === 'rejected') ? '/apply' : (user.role === 'admin' ? '/admin' : '/dashboard')));
     });
   } catch (err) { next(err); }
 });
@@ -75,3 +75,5 @@ router.post('/logout', (req, res, next) => {
   });
 });
 module.exports = router;
+
+

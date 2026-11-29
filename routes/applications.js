@@ -18,9 +18,9 @@ const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const allowed = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png' };
+    const allowed = { 'application/pdf': ['.pdf'], 'image/jpeg': ['.jpg','.jpeg'], 'image/png': ['.png'] };
     const ext = path.extname(file.originalname).toLowerCase();
-    if (!allowed[file.mimetype] || allowed[file.mimetype] !== ext) return cb(new Error('Upload a PDF, JPG or PNG document only.'));
+    if (!allowed[file.mimetype] || !allowed[file.mimetype].includes(ext)) return cb(new Error('Upload a PDF, JPG or PNG document only.'));
     cb(null, true);
   }
 });
@@ -116,5 +116,6 @@ router.post('/', requireAuth, upload.single('licence_document'), [
 });
 
 module.exports = router;
+
 
 
