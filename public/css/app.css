@@ -87,3 +87,5 @@
 @media(max-width:600px){.account-form-grid{grid-template-columns:1fr}.account-form-grid .full{grid-column:auto}.account-card{padding:19px}.welcome-row{align-items:flex-start;flex-direction:column}.quick-actions{grid-template-columns:1fr}.dashboard-content{padding:24px 15px}.dash-topbar{padding:0 15px}}
 
 @media(max-width:991px){.account-sidebar{position:relative;inset:auto;width:100%;height:auto;transform:none;display:block;padding:15px 18px;border-right:0;border-bottom:1px solid var(--line);overflow:visible}.account-sidebar nav{display:flex;flex-wrap:wrap;gap:4px;margin-top:14px}.account-sidebar nav a{padding:9px 11px;font-size:.72rem}.account-side-bottom{display:none}.account-main{padding:24px 18px}.provider-sidebar.is-open{transform:translateX(0)}}
+
+.market-nav{gap:10px;flex-wrap:wrap}.market-nav>div{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.market-nav .btn{font-size:.72rem}@media(max-width:600px){.market-nav{align-items:flex-start;padding:12px 15px}.market-nav>div{width:100%;justify-content:flex-start}.market-nav .btn{font-size:.67rem;padding:7px 10px}}
