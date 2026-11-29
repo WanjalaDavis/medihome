@@ -1,4 +1,4 @@
-﻿require('dotenv').config();
+require('dotenv').config();
 const express=require('express');
 const http=require('http');
 const {Server}=require('socket.io');
@@ -11,6 +11,10 @@ const path=require('path');
 const db=require('./config/db');
 const app=express();
 const PORT=process.env.PORT||3000;
+if(process.env.NODE_ENV==='production'&&(!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32||process.env.SESSION_SECRET==='development-only-change-this-secret')){
+  throw new Error('Production startup blocked: configure a unique SESSION_SECRET of at least 32 characters.');
+}
+if(process.env.NODE_ENV==='production')app.set('trust proxy',1);
 app.set('view engine','ejs');
 app.set('views',path.join(__dirname,'views'));
 app.use(helmet({contentSecurityPolicy:false}));
