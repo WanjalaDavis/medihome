@@ -1,4 +1,4 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 const db = require('../config/db');
 (async () => {
   const statements = [
@@ -29,7 +29,8 @@ const db = require('../config/db');
     ) ENGINE=InnoDB`,
     'ALTER TABLE pharmacies ADD COLUMN licence_document VARCHAR(255) NULL',
     'ALTER TABLE institutions ADD COLUMN licence_document VARCHAR(255) NULL',
-    'ALTER TABLE professional_profiles ADD COLUMN licence_document VARCHAR(255) NULL'
+    'ALTER TABLE professional_profiles ADD COLUMN licence_document VARCHAR(255) NULL',
+    'ALTER TABLE provider_applications ADD COLUMN consent_at DATETIME NULL'
   ];
   for (const sql of statements) {
     try { await db.query(sql); }
@@ -38,3 +39,4 @@ const db = require('../config/db');
   console.log('MediHome application tables and document fields are ready.');
   await db.end();
 })().catch(err => { console.error(err); process.exit(1); });
+

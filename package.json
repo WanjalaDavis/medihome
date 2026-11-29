@@ -8,7 +8,11 @@
     "dev": "nodemon server.js",
     "create-admin": "node scripts/create-admin.js",
     "migrate-applications": "node scripts/migrate-applications.js",
-    "check:applications": "node scripts/check-application-workflow.js"
+    "check:applications": "node scripts/check-application-workflow.js",
+    "migrate-marketplace": "node scripts/migrate-marketplace.js",
+    "test:csrf": "node scripts/test-csrf.js",
+    "test:marketplace": "node scripts/test-marketplace-transaction.js",
+    "test:appointments": "node scripts/test-appointment-workflow.js"
   },
   "engines": {
     "node": ">=20"

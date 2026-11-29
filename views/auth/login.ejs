@@ -1,4 +1,4 @@
-<%- include('../partials/head') %>
+﻿<%- include('../partials/head') %>
 <div class="auth-shell">
   <section class="auth-art">
     <a class="brand brand-light" href="/"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a>
@@ -13,13 +13,13 @@
       </div>
       <div class="auth-art-stats"><div><b>01</b><small>Discover care</small></div><div><b>02</b><small>Connect securely</small></div><div><b>03</b><small>Feel supported</small></div></div>
     </div>
-    <div class="auth-art-footer">MediHome · Healthcare, connected.</div>
+    <div class="auth-art-footer">MediHome Â· Healthcare, connected.</div>
   </section>
   <main class="auth-main"><div class="auth-form-wrap">
     <div class="auth-mobile-brand"><a class="brand" href="/"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a></div>
     <div class="auth-heading"><span class="eyebrow">YOUR HEALTHCARE SPACE</span><h2>Welcome back<span class="heading-period">.</span></h2><p>Sign in to continue to your MediHome account.</p></div>
     <%- include('../partials/alerts') %>
-    <form action="/login" method="POST" class="auth-form" autocomplete="on">
+    <form action="/login" method="POST" class="auth-form" autocomplete="on"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="mb-3"><label class="form-label" for="email">Email address</label><div class="input-icon"><i class="bi bi-envelope"></i><input id="email" class="form-control" type="email" name="email" placeholder="you@example.com" autocomplete="username" required></div></div>
       <div class="mb-2"><div class="d-flex justify-content-between"><label class="form-label" for="password">Password</label><a href="mailto:support@medihome.co.ke?subject=Password%20reset" class="small-link">Need help signing in?</a></div><div class="input-icon"><i class="bi bi-lock"></i><input id="password" class="form-control password-field" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required><button class="password-toggle" type="button" aria-label="Show password"><i class="bi bi-eye"></i></button></div></div>
       <div class="d-flex justify-content-between align-items-center mt-3 mb-4"><div class="form-check"><input class="form-check-input" type="checkbox" id="remember" name="remember"><label class="form-check-label small text-muted" for="remember">Keep me signed in</label></div><span class="secure-note"><i class="bi bi-shield-lock"></i> Secure sign in</span></div>
@@ -31,3 +31,5 @@
   </div></main>
 </div>
 <%- include('../partials/footer') %>
+
+

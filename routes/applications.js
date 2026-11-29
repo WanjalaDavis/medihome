@@ -6,6 +6,7 @@ const multer = require('multer');
 const crypto = require('crypto');
 const { body, validationResult } = require('express-validator');
 const { requireAuth } = require('../middleware/auth');
+const { verifyCsrfToken } = require('../middleware/csrf');
 const db = require('../config/db');
 
 const storageRoot = path.join(__dirname, '..', 'storage', 'applications');
@@ -33,10 +34,11 @@ router.get('/', requireAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', requireAuth, upload.single('licence_document'), [
+router.post('/', requireAuth, upload.single('licence_document'), verifyCsrfToken, [
   body('kind').isIn(['professional','pharmacy','institution']),
   body('registration_number').trim().isLength({min:3,max:100}),
-  body('address').trim().isLength({min:5,max:255})
+  body('address').trim().isLength({min:5,max:255}),
+  body('verification_consent').equals('yes')
 ], async (req, res, next) => {
   let savedFile = req.file?.path;
   try {
@@ -82,7 +84,7 @@ router.post('/', requireAuth, upload.single('licence_document'), [
       const role = kind;
       await conn.execute("UPDATE users SET role=?, account_status='pending' WHERE id=? AND role='patient'", [role, req.session.user.id]);
       const [result] = await conn.execute(
-        'INSERT INTO provider_applications (user_id,kind,organisation_name,profession,regulator,registration_number,licence_number,specialization,institution_type,address,document_path,document_original_name,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO provider_applications (user_id,kind,organisation_name,profession,regulator,registration_number,licence_number,specialization,institution_type,address,document_path,document_original_name,status,consent_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())',
         [req.session.user.id,kind,name || null,profession || null,regulator || null,registration_number,licenceNumber,req.body.specialization || null,kind === 'institution' ? institutionType : null,address,path.basename(savedFile),path.basename(req.file.originalname),'pending']
       );
       if (kind === 'professional') {
@@ -116,6 +118,8 @@ router.post('/', requireAuth, upload.single('licence_document'), [
 });
 
 module.exports = router;
+
+
 
 
 
