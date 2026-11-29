@@ -153,3 +153,13 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - This is a prescription/referral and dispensing-record workflow; it does not automatically create a paid marketplace order, reserve inventory, validate clinical appropriateness, or integrate with a regulator or pharmacy dispensing system. Clinical review and actual supply remain the responsibility of the licensed professional/pharmacy.
 - npm run migrate:clinical-prescriptions — creates structured prescription, item and pharmacy referral tables.
 - npm run test:clinical-prescriptions — checks clinician prescription, patient consent, pharmacy referral and dispensing persistence in a rolled-back transaction.
+
+
+## Clinician prescription marketplace checkout
+- The patient marketplace now matches active clinician-issued prescription items to approved pharmacy products by medicine name and strength.
+- A patient can select the prescribed item, see the prescribed dosage/frequency/duration, choose a quantity within the remaining prescribed amount, review current pharmacy stock and submit a checkout request without retyping medicine details.
+- The patient explicitly authorises sharing the selected prescription with the pharmacy at checkout. The order stores links to both the clinical prescription and its medicine item; inventory is reserved transactionally and audited.
+- Pharmacy orders show the linked prescriber and prescribed directions. Pharmacy confirmation, payment, preparation, courier fulfilment and actual dispensing remain separate steps.
+- A medicine must be marked prescription-only and match the medicine name plus strength exactly. The patient cannot exceed the remaining prescribed quantity across non-cancelled orders.
+- npm run migrate:prescription-checkout — adds the prescription-to-order foreign-key links.
+- npm run test:prescription-checkout — checks exact medicine/strength matching, prescription linkage, prescribed quantity limits, prescription-only enforcement and stock reservation in a rolled-back transaction.

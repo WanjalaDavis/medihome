@@ -61,13 +61,14 @@ router.get('/orders',async(req,res,next)=>{
  try{
   const [orders]=await db.execute(
    `SELECT o.id,o.total_amount,o.status,o.payment_status,o.delivery_address,o.customer_note,o.created_at,o.prescription_status,
-    o.prescription_original_name,o.prescription_mime_type,o.prescription_review_note,
+    o.prescription_original_name,o.prescription_mime_type,o.prescription_review_note,o.clinical_prescription_id,
     u.full_name AS patient_name,u.phone AS patient_phone,
     GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items,
     MAX(i.requires_prescription) AS has_prescription_item
     FROM medicine_orders o JOIN users u ON u.id=o.patient_id
     JOIN medicine_order_items i ON i.order_id=o.id
     WHERE o.pharmacy_id=? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 100`,[req.pharmacy.id]);
+  for(const order of orders){if(order.clinical_prescription_id){const [rxItems]=await db.execute('SELECT i.medicine_name,i.strength,i.dosage,i.frequency,i.duration,i.quantity,i.instructions,u.full_name AS prescriber_name FROM clinical_prescriptions p JOIN clinical_prescription_items i ON i.prescription_id=p.id JOIN users u ON u.id=p.provider_user_id WHERE p.id=? AND p.patient_id=(SELECT patient_id FROM medicine_orders WHERE id=?)',[order.clinical_prescription_id,order.id]);order.clinicalPrescription=rxItems;}}
   const [deliveries]=await db.execute("SELECT d.id,d.order_id,d.status,d.courier_user_id,u.full_name AS courier_name,u.email AS courier_email FROM medicine_deliveries d JOIN users u ON u.id=d.courier_user_id WHERE d.order_id IN (SELECT id FROM medicine_orders WHERE pharmacy_id=?)",[req.pharmacy.id]);
   const deliveryMap=new Map(deliveries.map(d=>[Number(d.order_id),d]));for(const order of orders)order.delivery=deliveryMap.get(Number(order.id))||null;
   res.render('pharmacy/orders',{title:'Customer orders',orders,pharmacy:req.pharmacy});

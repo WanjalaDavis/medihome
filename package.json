@@ -35,7 +35,9 @@
     "migrate:medical-documents": "node scripts/migrate-medical-documents.js",
     "test:medical-documents": "node scripts/test-medical-documents.js",
     "migrate:clinical-prescriptions": "node scripts/migrate-clinical-prescriptions.js",
-    "test:clinical-prescriptions": "node scripts/test-clinical-prescriptions.js"
+    "test:clinical-prescriptions": "node scripts/test-clinical-prescriptions.js",
+    "migrate:prescription-checkout": "node scripts/migrate-prescription-checkout.js",
+    "test:prescription-checkout": "node scripts/test-prescription-checkout.js"
   },
   "engines": {
     "node": ">=20"

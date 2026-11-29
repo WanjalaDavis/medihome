@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS medicine_orders (
   pharmacy_id BIGINT UNSIGNED NOT NULL,
   total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
   status ENUM('pending','confirmed','processing','dispatched','completed','cancelled') NOT NULL DEFAULT 'pending',
+  clinical_prescription_id BIGINT UNSIGNED NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (patient_id) REFERENCES users(id),
   FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
