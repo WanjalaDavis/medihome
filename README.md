@@ -19,8 +19,10 @@ Integrated digital healthcare marketplace and home healthcare platform.
 9. Apply the medicine order tracking migration: npm run migrate:tracking.
 10. Apply courier and live-delivery schema: npm run migrate:delivery.
 11. Apply private messaging schema: npm run migrate:chat.
-12. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
-13. Start the app: npm run dev, then visit http://localhost:3000.
+12. Apply account verification and recovery schema: npm run migrate:account-security.
+13. Configure APP_BASE_URL and SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE and MAIL_FROM in .env for real email delivery. Development prints test links in the terminal when SMTP is not configured.
+14. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
+15. Start the app: npm run dev, then visit http://localhost:3000.
 
 ## Provider verification
 All public signups create patient accounts. A signed-in patient can submit a professional, pharmacy or institution application at /apply. Applications require a current PDF/JPG/PNG licence document (max 5 MB), stored in storage/applications outside the public web root. Administrators review the application and can securely open its document from the admin verification queue. Approval activates the account; rejection prevents provider access.
@@ -75,6 +77,14 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - Chat attachments are private to the two participants but are not end-to-end encrypted. Production should add encrypted object storage, malware scanning, retention/deletion controls, abuse reporting, privacy notices and healthcare-specific communication policies.
 - Run npm run migrate:chat after updating an existing database. Run npm run test:chat to verify patient/professional eligibility rules.
 
+## Account verification and recovery
+- New patient registrations create a one-time email verification link. Login is blocked until the address is verified.
+- Verification tokens are stored as SHA-256 hashes, expire after 24 hours and are single-use. Resend is rate-limited and uses a generic response.
+- Password recovery uses one-time SHA-256 token hashes that expire after one hour. The request response does not disclose whether an email is registered.
+- Password reset updates the bcrypt password hash and invalidates outstanding reset links. Password changes renew the current session.
+- Existing accounts present when the account-security migration is first applied are grandfathered as verified to avoid locking out existing users. New registrations must verify their email.
+- Configure SMTP and APP_BASE_URL before production. Development mode prints generated verification/reset links to the server terminal only.
+
 ## Security notes
 - Session forms use session-bound CSRF tokens; multipart prescription uploads validate the token after Multer has parsed the form.
 - Prescription files and provider application documents are stored outside the public web root and are not committed to Git.
@@ -99,5 +109,7 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - npm run test:delivery — checks courier assignment, PIN encryption/hash verification, GPS coordinate persistence and ownership in a rolled-back test transaction.
 - npm run migrate:chat — adds message attachment metadata and chat message types.
 - npm run test:chat — verifies patient-to-verified-professional access and blocks patient-to-patient, pharmacy and unverified-professional chats.
+- npm run migrate:account-security — creates one-time verification/reset token storage and grandfathers existing accounts as verified.
+- npm run test:account-security — verifies token expiry, purpose binding, one-time use and session invalidation.
 - npm run test:tracking — checks order timeline persistence and patient-owned order lookup in a rolled-back test transaction.
 - npm audit — checks dependency advisories.

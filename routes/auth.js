@@ -20,13 +20,17 @@ router.post('/login', loginLimiter, [
     const errors = validationResult(req);
     if (!errors.isEmpty()) { req.flash('error', errors.array()[0].msg); return res.redirect('/login'); }
     const email = req.body.email.toLowerCase().trim();
-    const [rows] = await db.execute('SELECT id, full_name, email, password_hash, role, account_status FROM users WHERE email = ? LIMIT 1', [email]);
+    const [rows] = await db.execute('SELECT id, full_name, email, password_hash, role, account_status, email_verified_at FROM users WHERE email = ? LIMIT 1', [email]);
     const user = rows[0];
     if (!user || !(await bcrypt.compare(req.body.password, user.password_hash))) {
       req.flash('error', 'Invalid email or password.'); return res.redirect('/login');
     }
     if (user.account_status === 'suspended') {
       req.flash('error', 'Your account is suspended. Please contact MediHome support.');
+      return res.redirect('/login');
+    }
+    if (!user.email_verified_at) {
+      req.flash('error', 'Please verify your email address before signing in. Use the verification link sent during registration.');
       return res.redirect('/login');
     }
     req.session.regenerate(err => {
@@ -58,12 +62,10 @@ router.post('/register', registerLimiter, [
     const hash = await bcrypt.hash(req.body.password, 12);
     const fullName = req.body.full_name.trim();
     const [result] = await db.execute('INSERT INTO users (full_name,email,phone,password_hash,role) VALUES (?,?,?,?,?)', [fullName,email,req.body.phone.trim(),hash,'patient']);
-    req.session.regenerate(err => {
-      if (err) return next(err);
-      req.session.user = { id: result.insertId, name: fullName, email, role: 'patient' };
-      req.flash('success', 'Your patient account is ready. Welcome to MediHome.');
-      req.session.save(err2 => err2 ? next(err2) : res.redirect('/dashboard'));
-    });
+    const accountTokens = require('../services/account-tokens');
+    await accountTokens.issue({id:result.insertId,full_name:fullName,email},'verify');
+    req.flash('success', 'Your account has been created. Check your email for a verification link before signing in.');
+    return res.redirect('/login');
   } catch (err) { next(err); }
 });
 

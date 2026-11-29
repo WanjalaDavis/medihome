@@ -15,7 +15,7 @@ const ask=q=>new Promise(resolve=>rl.question(q,resolve));
   const [existing]=await db.execute('SELECT id FROM users WHERE email=? LIMIT 1',[email]);
   if(existing.length)throw new Error('That email already belongs to an account. Ask an administrator to review the existing account instead.');
   const hash=await bcrypt.hash(password,12);
-  const [result]=await db.execute("INSERT INTO users(full_name,email,phone,password_hash,role,account_status) VALUES(?,?,?,?, 'courier','active')",[name,email,phone,hash]);
+  const [result]=await db.execute("INSERT INTO users(full_name,email,phone,password_hash,role,account_status,email_verified_at) VALUES(?,?,?,?, 'courier','active',NOW())",[name,email,phone,hash]);
   console.log('Courier account created. User ID:',result.insertId,'Email:',email);
  }catch(e){console.error(e.message);process.exitCode=1;}
  finally{rl.close();await db.end();}

@@ -14,7 +14,10 @@ const PORT=process.env.PORT||3000;
 if(process.env.NODE_ENV==='production'&&(!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32||process.env.SESSION_SECRET==='development-only-change-this-secret')){
   throw new Error('Production startup blocked: configure a unique SESSION_SECRET of at least 32 characters.');
 }
-if(process.env.NODE_ENV==='production')app.set('trust proxy',1);
+if(process.env.NODE_ENV==='production'){
+  app.set('trust proxy',1);
+  if(!process.env.SMTP_HOST||!process.env.SMTP_PORT||!process.env.SMTP_USER||!process.env.SMTP_PASS||!process.env.MAIL_FROM||!process.env.APP_BASE_URL)throw new Error('Production startup blocked: configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM and APP_BASE_URL.');
+}
 app.set('view engine','ejs');
 app.set('views',path.join(__dirname,'views'));
 app.use(helmet({contentSecurityPolicy:false}));
@@ -29,6 +32,7 @@ app.use(flash());
 app.use((req,res,next)=>{res.locals.currentUser=req.session.user||null;res.locals.success=req.flash('success');res.locals.error=req.flash('error');next();});
 app.use(require('./middleware/csrf').issueAndProtectCsrf);
 app.use('/',require('./routes/auth'));
+app.use('/',require('./routes/account-security'));
 app.use('/apply',require('./routes/applications'));
 app.use('/marketplace',require('./routes/marketplace'));
 app.use('/pharmacy',require('./routes/pharmacy'));

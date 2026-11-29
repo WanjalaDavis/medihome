@@ -25,6 +25,8 @@
     "test:delivery": "node scripts/test-live-delivery.js",
     "migrate:account-features": "node scripts/migrate-account-features.js",
     "migrate:chat": "node scripts/migrate-chat.js",
+    "migrate:account-security": "node scripts/migrate-account-security.js",
+    "test:account-security": "node scripts/test-account-security.js",
     "test:chat": "node scripts/test-chat-policy.js"
   },
   "engines": {
@@ -43,6 +45,7 @@
     "helmet": "^8.0.0",
     "multer": "^2.5.0",
     "mysql2": "^3.24.6",
+    "nodemailer": "^10.6.1",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
