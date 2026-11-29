@@ -9,6 +9,8 @@ document.querySelectorAll('.password-toggle').forEach(button => {
 });
 const toggle = document.getElementById('sidebarToggle');
 if (toggle) toggle.addEventListener('click', () => document.getElementById('sidebar').classList.toggle('sidebar-open'));
+const providerToggle = document.getElementById('providerSidebarToggle');
+if (providerToggle) providerToggle.addEventListener('click', () => document.querySelector('.provider-sidebar')?.classList.toggle('is-open'));
 
 const registerPassword = document.getElementById('register_password');
 const confirmPassword = document.getElementById('confirm_password');

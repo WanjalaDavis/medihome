@@ -29,6 +29,7 @@ app.use('/',require('./routes/delivery'));
 app.use('/appointments',require('./routes/appointments'));
 app.use('/provider',require('./routes/provider'));
 app.use('/payments',require('./routes/payments'));
+app.use('/',require('./routes/account'));
 app.use('/dashboard',require('./routes/dashboard'));
 app.use('/admin',require('./routes/admin'));
 app.get('/',(req,res)=>res.render('home',{title:'Healthcare, connected.'}));

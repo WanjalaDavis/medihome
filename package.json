@@ -22,7 +22,8 @@
     "test:tracking": "node scripts/test-order-tracking.js",
     "migrate:delivery": "node scripts/migrate-live-delivery.js",
     "create-courier": "node scripts/create-courier.js",
-    "test:delivery": "node scripts/test-live-delivery.js"
+    "test:delivery": "node scripts/test-live-delivery.js",
+    "migrate:account-features": "node scripts/migrate-account-features.js"
   },
   "engines": {
     "node": ">=20"
