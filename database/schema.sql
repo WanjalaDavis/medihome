@@ -117,11 +117,29 @@ CREATE TABLE IF NOT EXISTS medical_records (
   author_user_id BIGINT UNSIGNED NOT NULL,
   record_type VARCHAR(80) NOT NULL,
   title VARCHAR(180) NOT NULL,
+  diagnosis TEXT NULL,
   clinical_notes TEXT NOT NULL,
+  treatment_plan TEXT NULL,
+  follow_up_at DATETIME NULL,
   consent_recorded_at DATETIME NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL,
   FOREIGN KEY (patient_id) REFERENCES users(id),
-  FOREIGN KEY (author_user_id) REFERENCES users(id)
+  FOREIGN KEY (author_user_id) REFERENCES users(id),
+  INDEX idx_medical_records_patient_created(patient_id,created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS medical_record_access (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  patient_id BIGINT UNSIGNED NOT NULL,
+  provider_user_id BIGINT UNSIGNED NOT NULL,
+  granted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NOT NULL,
+  revoked_at DATETIME NULL,
+  INDEX idx_record_access_patient(patient_id,revoked_at,expires_at),
+  INDEX idx_record_access_provider(provider_user_id,revoked_at,expires_at),
+  FOREIGN KEY (patient_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (provider_user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS messages (

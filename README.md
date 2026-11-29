@@ -60,6 +60,14 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - This local-only app cannot receive Safaricom callbacks from the internet. Use a secure HTTPS tunnel or deploy the app with a stable public HTTPS URL before enabling sandbox STK Push.
 - Do not commit consumer keys, consumer secrets, passkeys, callback tokens or live credentials. Never ask a patient for their M-Pesa PIN.
 
+## Patient medical records and consent
+- Patients can grant access to an active, verified MediHome professional by their registered email address. Access expires after 90 days and can be revoked by the patient at any time.
+- Only the patient and professionals with active consent can view clinical records. Providers must be verified and active; access checks are enforced on every request.
+- Verified professionals with consent can create consultation, diagnosis, laboratory, progress, discharge and other clinical entries, including diagnosis/assessment, clinical notes, treatment plan and optional follow-up date.
+- Clinical entries are append-only in this workflow. Corrections should be recorded as a new entry rather than silently overwriting clinical history. Patients can view all their records.
+- Consent grants, revocations, professional record views and record creation are written to the audit log. This module does not yet support file attachments, structured medication orders, lab integrations, patient export or automated retention/legal holds.
+- Run npm run migrate:medical-records on an existing database and npm run test:medical-records to verify consent and access enforcement.
+
 ## Home healthcare dispatch
 - Patients submit home visit requests with the required profession, care description, preferred time and visit address.
 - Verified professionals see pending requests that match their verified profession (or requests marked for another healthcare professional).

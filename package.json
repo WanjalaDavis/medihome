@@ -29,7 +29,9 @@
     "test:account-security": "node scripts/test-account-security.js",
     "migrate:home-visits": "node scripts/migrate-home-visits.js",
     "test:home-visits": "node scripts/test-home-visits.js",
-    "test:chat": "node scripts/test-chat-policy.js"
+    "test:chat": "node scripts/test-chat-policy.js",
+    "migrate:medical-records": "node scripts/migrate-medical-records.js",
+    "test:medical-records": "node scripts/test-medical-records.js"
   },
   "engines": {
     "node": ">=20"
