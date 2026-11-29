@@ -21,11 +21,14 @@ Integrated digital healthcare marketplace and home healthcare platform.
 11. Apply private messaging schema: npm run migrate:chat.
 12. Apply account verification and recovery schema: npm run migrate:account-security.
 13. Configure APP_BASE_URL and SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE and MAIL_FROM in .env for real email delivery. Development prints test links in the terminal when SMTP is not configured.
-14. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
-15. Apply home visit dispatch schema: npm run migrate:home-visits.
-16. Apply the patient-consent medical records migration: npm run migrate:medical-records.
-17. Apply private medical documents and lab workflow migration: npm run migrate:medical-documents.
-18. Start the app: npm run dev, then visit http://localhost:3000.
+14. Apply administrator control-centre schema: npm run migrate:admin-control.
+15. Create the first super administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
+16. Apply home visit dispatch schema: npm run migrate:home-visits.
+17. Apply the patient-consent medical records migration: npm run migrate:medical-records.
+18. Apply private medical documents and lab workflow migration: npm run migrate:medical-documents.
+19. Apply medication schedule and adherence schema: npm run migrate:medications.
+20. Apply medication notification schema: npm run migrate:medication-notifications.
+21. Start the app: npm run dev, then visit http://localhost:3000.
 
 ## Provider verification
 All public signups create patient accounts. A signed-in patient can submit a professional, pharmacy or institution application at /apply. Applications require a current PDF/JPG/PNG licence document (max 5 MB), stored in storage/applications outside the public web root. Administrators review the application and can securely open its document from the admin verification queue. Approval activates the account; rejection prevents provider access.
@@ -184,3 +187,8 @@ Medication reminders now support automated email and opt-in browser push notific
 - Configure SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS and MAIL_FROM for email delivery. APP_BASE_URL must be the public HTTPS application URL in the hosted environment.
 - Delivery attempts are recorded in medication_reminder_notifications. Transient failures are retried after five minutes, up to five attempts; expired browser subscriptions are removed automatically.
 - The reminder worker requires a continuously running Node.js process. A serverless deployment that suspends processes needs a separately scheduled worker/cron job. Push is best-effort and depends on device/browser permission, connectivity and OS notification settings; it is not an emergency alert system.
+
+
+## Administrator control centre
+
+The `/admin` workspace is reserved for administrator accounts. The super administrator can use `/admin/users` for account search and suspension, `/admin/administrators` for role-managed admin accounts, `/admin/verification` for provider/pharmacy/institution application decisions, `/admin/finance` for M-Pesa collections and medicine-order summaries, `/admin/audit` for recorded platform actions, and `/admin/settings` for maintenance and registration controls. The initial schema is applied with `npm run migrate:admin-control`; the secure `npm run create-admin` command then creates a super administrator and permission profile atomically. Run `npm run test:admin-control` to validate the core reporting queries. Account actions require a reason and are audited. Medical record contents and private messages are not exposed to administrators.

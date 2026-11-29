@@ -5,8 +5,23 @@ const { requireAdmin } = require('../middleware/admin');
 const db = require('../config/db');
 router.use(requireAdmin);
 
+async function requireVerification(req,res,next){
+  try {
+    const [rows]=await db.execute('SELECT access_role,permissions FROM admin_access WHERE user_id=?',[req.session.user.id]);
+    let permissions=rows[0]?.permissions;
+    if(typeof permissions==='string'){try{permissions=JSON.parse(permissions);}catch{permissions=[];}}
+    if(rows[0]?.access_role==='super_admin'||(Array.isArray(permissions)&&permissions.includes('verification.manage'))) return next();
+    return res.status(403).render('error',{title:'Permission denied',message:'You do not have permission to review licence applications.'});
+  }catch(err){next(err);}
+}
+
 router.get('/', async (req, res, next) => {
   try {
+    const [access]=await db.execute('SELECT access_role FROM admin_access WHERE user_id=?',[req.session.user.id]);
+    if(access[0]?.access_role!=='super_admin'){
+      const destinations={platform_admin:'/admin/users',finance:'/admin/finance',verification:'/admin/verification',support:'/admin/users'};
+      return res.redirect(destinations[access[0]?.access_role]||'/login');
+    }
     const queries = await Promise.all([
       db.execute('SELECT COUNT(*) AS total FROM users'),
       db.execute("SELECT COUNT(*) AS total FROM users WHERE role='patient'"),
@@ -40,7 +55,7 @@ router.get('/', async (req, res, next) => {
   } catch(err){next(err);}
 });
 
-router.get('/applications/:id/document', async (req,res,next) => {
+router.get('/applications/:id/document', requireVerification, async (req,res,next) => {
   try {
     if(!/^\d+$/.test(req.params.id)) return res.sendStatus(404);
     const [rows]=await db.execute('SELECT document_path,document_original_name FROM provider_applications WHERE id=?',[req.params.id]);
@@ -55,7 +70,7 @@ router.get('/applications/:id/document', async (req,res,next) => {
   } catch(err){next(err);}
 });
 
-router.post('/reviews/:kind/:id', async (req,res,next) => {
+router.post('/reviews/:kind/:id', requireVerification, async (req,res,next) => {
   const {kind,id}=req.params,decision=req.body.decision;
   if(!/^\d+$/.test(id)||!['approve','reject'].includes(decision)||!['professional','pharmacy','institution'].includes(kind)){
     req.flash('error','That review action is not valid.');return res.redirect('/admin');
@@ -64,10 +79,10 @@ router.post('/reviews/:kind/:id', async (req,res,next) => {
   try{
     conn=await db.getConnection();await conn.beginTransaction();
     const [rows]=await conn.execute('SELECT user_id,kind,status FROM provider_applications WHERE id=? FOR UPDATE',[id]);
-    if(!rows.length||rows[0].kind!==kind) throw new Error('Application not found.');
+    if(!rows.length||rows[0].kind!==kind||!['pending','under_review'].includes(rows[0].status)) throw new Error('Application not found or already reviewed.');
     const userId=rows[0].user_id;
     const newStatus=decision==='approve'?'approved':'rejected';
-    await conn.execute('UPDATE provider_applications SET status=?,reviewed_by=?,reviewed_at=NOW() WHERE id=?',[newStatus,req.session.user.id,id]);
+    await conn.execute('UPDATE provider_applications SET status=?,reviewed_by=?,reviewed_at=NOW(),review_notes=? WHERE id=?',[newStatus,req.session.user.id,req.body.reason||null,id]);
     if(kind==='professional') await conn.execute('UPDATE professional_profiles SET verification_status=?,verified_at=? WHERE user_id=?',[decision==='approve'?'verified':'rejected',decision==='approve'?new Date():null,userId]);
     if(kind==='pharmacy') await conn.execute('UPDATE pharmacies SET approval_status=? WHERE owner_user_id=?',[newStatus,userId]);
     if(kind==='institution') await conn.execute('UPDATE institutions SET approval_status=? WHERE owner_user_id=?',[newStatus,userId]);

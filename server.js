@@ -31,6 +31,14 @@ app.use(sessionMiddleware);
 app.use(flash());
 app.use((req,res,next)=>{res.locals.currentUser=req.session.user||null;res.locals.success=req.flash('success');res.locals.error=req.flash('error');next();});
 app.use(require('./middleware/csrf').issueAndProtectCsrf);
+app.use(async (req,res,next)=>{
+  if(req.path==='/health'||req.path==='/login'||req.path==='/logout'||req.path.startsWith('/admin')||req.path.startsWith('/css/')||req.path.startsWith('/js/')||req.path.startsWith('/images/')) return next();
+  try {
+    const [rows]=await db.execute("SELECT setting_value FROM admin_settings WHERE setting_key='maintenance_mode' LIMIT 1");
+    if(rows[0]?.setting_value==='on'&&req.session.user?.role!=='admin') return res.status(503).render('maintenance',{title:'Scheduled maintenance'});
+    next();
+  } catch(err) { next(err); }
+});
 app.use('/',require('./routes/auth'));
 app.use('/',require('./routes/account-security'));
 app.use('/apply',require('./routes/applications'));
@@ -49,6 +57,7 @@ app.use('/messages',chat.router);
 app.use('/',require('./routes/account'));
 app.use('/dashboard',require('./routes/dashboard'));
 app.use('/admin',require('./routes/admin'));
+app.use('/admin',require('./routes/admin-control'));
 app.get('/',(req,res)=>res.render('home',{title:'Healthcare, connected.'}));
 app.get('/health',async(req,res)=>{try{await db.query('SELECT 1');res.json({status:'ok',database:'connected'});}catch(err){res.status(503).json({status:'error',database:'unavailable'});}});
 app.use((req,res)=>res.status(404).render('error',{title:'Page not found',message:'The page you are looking for does not exist.'}));

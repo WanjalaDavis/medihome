@@ -54,6 +54,8 @@ router.post('/register', registerLimiter, [
   body('confirm_password').custom((value, { req }) => value === req.body.password).withMessage('Passwords do not match.')
 ], async (req, res, next) => {
   try {
+    const [registrationSetting] = await db.execute("SELECT setting_value FROM admin_settings WHERE setting_key='new_registrations' LIMIT 1");
+    if (registrationSetting[0]?.setting_value === 'off') { req.flash('error', 'New registrations are temporarily unavailable. Please try again later.'); return res.redirect('/register'); }
     const errors = validationResult(req);
     if (!errors.isEmpty()) { req.flash('error', errors.array()[0].msg); return res.redirect('/register'); }
     const email = req.body.email.toLowerCase().trim();

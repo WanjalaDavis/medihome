@@ -171,3 +171,11 @@
 @media(max-width:600px){.portal-main .market-content,.portal-main .pharmacy-content{padding:25px 15px 65px}}
 
 @media(max-width:991px){.portal-main .mh-chat-app{height:calc(100dvh - 62px);min-height:520px}}@media(min-width:992px){.portal-main .mh-chat-app{height:100dvh}}
+
+/* Administrator control-centre navigation and management tables */
+.admin-content .admin-panel .form-control,.admin-content .admin-panel .form-select{border-color:#e2ebe8;border-radius:9px;font-size:.8rem;min-height:39px}
+.admin-content .admin-panel .btn{font-size:.75rem;font-weight:700}
+.admin-content .admin-panel h3{font-size:1rem;font-weight:800;color:#203b40}
+.admin-content .admin-panel p{font-size:.72rem}
+.admin-content .admin-table td{vertical-align:middle}
+.admin-nav-link.active{background:#eaf6f2;color:#0b8278}
