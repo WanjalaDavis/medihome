@@ -172,3 +172,5 @@ Patients can open **/medications** to build personal reminder schedules from act
 Refill requests are separate from medicine orders and payments. The patient can request no more than the originally prescribed quantity; requests are limited by the clinician-authorised refill count, and an outstanding request prevents duplicate requests against the same refill allowance. An approved pharmacy reviews each request. Approval does not dispense medicine or automatically charge the patient; the patient must arrange a new marketplace order through the normal pharmacy/payment workflow.
 
 Run `npm run migrate:medications` to create medication schedule, adherence and refill-request tables. Run `npm run test:medications` for the transaction-backed workflow test.
+
+Reminder limitation: these are in-app schedule prompts and manual adherence records. They do not send background push notifications, SMS or email alerts when the browser is closed.

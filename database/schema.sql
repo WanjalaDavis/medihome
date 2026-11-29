@@ -209,3 +209,54 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE TABLE IF NOT EXISTS clinical_prescriptions (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, patient_id BIGINT UNSIGNED NOT NULL, provider_user_id BIGINT UNSIGNED NOT NULL, diagnosis TEXT NULL, instructions TEXT NULL, status ENUM('active','cancelled','expired') NOT NULL DEFAULT 'active', expires_at DATETIME NULL, consent_recorded_at DATETIME NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_clinical_rx_patient(patient_id,created_at), INDEX idx_clinical_rx_provider(provider_user_id,created_at), FOREIGN KEY(patient_id) REFERENCES users(id) ON DELETE CASCADE, FOREIGN KEY(provider_user_id) REFERENCES users(id) ON DELETE RESTRICT) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS clinical_prescription_items (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, prescription_id BIGINT UNSIGNED NOT NULL, medicine_name VARCHAR(180) NOT NULL, strength VARCHAR(80) NULL, dosage VARCHAR(120) NOT NULL, frequency VARCHAR(120) NOT NULL, duration VARCHAR(120) NOT NULL, quantity INT UNSIGNED NOT NULL, refills TINYINT UNSIGNED NOT NULL DEFAULT 0, instructions VARCHAR(1000) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_rx_items_prescription(prescription_id), FOREIGN KEY(prescription_id) REFERENCES clinical_prescriptions(id) ON DELETE CASCADE) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS prescription_pharmacy_referrals (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, prescription_id BIGINT UNSIGNED NOT NULL, patient_id BIGINT UNSIGNED NOT NULL, pharmacy_id BIGINT UNSIGNED NOT NULL, status ENUM('sent','reviewed','dispensed','rejected') NOT NULL DEFAULT 'sent', pharmacy_note VARCHAR(1000) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, reviewed_at DATETIME NULL, dispensed_at DATETIME NULL, INDEX idx_rx_referral_pharmacy(pharmacy_id,status,created_at), INDEX idx_rx_referral_patient(patient_id,created_at), FOREIGN KEY(prescription_id) REFERENCES clinical_prescriptions(id) ON DELETE CASCADE, FOREIGN KEY(patient_id) REFERENCES users(id) ON DELETE CASCADE, FOREIGN KEY(pharmacy_id) REFERENCES pharmacies(id) ON DELETE RESTRICT) ENGINE=InnoDB;
+
+
+-- Patient medication reminders, adherence history and clinician-authorised refill requests.
+CREATE TABLE IF NOT EXISTS medication_schedules (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ patient_id BIGINT UNSIGNED NOT NULL,
+ prescription_item_id BIGINT UNSIGNED NOT NULL,
+ reminder_time TIME NOT NULL,
+ start_date DATE NOT NULL,
+ end_date DATE NULL,
+ active BOOLEAN NOT NULL DEFAULT TRUE,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_med_schedule_patient(patient_id,active,reminder_time),
+ UNIQUE KEY uq_med_schedule_patient_item_time(patient_id,prescription_item_id,reminder_time),
+ FOREIGN KEY(patient_id) REFERENCES users(id) ON DELETE CASCADE,
+ FOREIGN KEY(prescription_item_id) REFERENCES clinical_prescription_items(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS medication_adherence (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ schedule_id BIGINT UNSIGNED NOT NULL,
+ patient_id BIGINT UNSIGNED NOT NULL,
+ due_date DATE NOT NULL,
+ status ENUM('taken','skipped') NOT NULL,
+ note VARCHAR(500) NULL,
+ recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_med_adherence_schedule_date(schedule_id,due_date),
+ INDEX idx_med_adherence_patient(patient_id,due_date),
+ FOREIGN KEY(schedule_id) REFERENCES medication_schedules(id) ON DELETE CASCADE,
+ FOREIGN KEY(patient_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS medication_refill_requests (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ patient_id BIGINT UNSIGNED NOT NULL,
+ prescription_item_id BIGINT UNSIGNED NOT NULL,
+ pharmacy_id BIGINT UNSIGNED NOT NULL,
+ quantity INT UNSIGNED NOT NULL,
+ status ENUM('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+ patient_note VARCHAR(500) NULL,
+ pharmacy_note VARCHAR(500) NULL,
+ reviewed_by BIGINT UNSIGNED NULL,
+ reviewed_at DATETIME NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_med_refill_pharmacy(pharmacy_id,status,created_at),
+ INDEX idx_med_refill_patient(patient_id,created_at),
+ FOREIGN KEY(patient_id) REFERENCES users(id) ON DELETE CASCADE,
+ FOREIGN KEY(prescription_item_id) REFERENCES clinical_prescription_items(id) ON DELETE CASCADE,
+ FOREIGN KEY(pharmacy_id) REFERENCES pharmacies(id) ON DELETE RESTRICT,
+ FOREIGN KEY(reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
