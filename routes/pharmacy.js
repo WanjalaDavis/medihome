@@ -1,8 +1,12 @@
 const router=require('express').Router();
+const path=require('path');
+const fs=require('fs');
 const {body,validationResult}=require('express-validator');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
 router.use(requireAuth,requireRole('pharmacy'));
+const prescriptionRoot=path.join(__dirname,'..','storage','prescriptions');
+
 async function getApprovedPharmacy(userId){
  const [rows]=await db.execute("SELECT id,name FROM pharmacies WHERE owner_user_id=? AND approval_status='approved' LIMIT 1",[userId]);
  return rows[0]||null;
@@ -53,13 +57,66 @@ router.post('/products/:id/update',[
 router.get('/orders',async(req,res,next)=>{
  try{
   const [orders]=await db.execute(
-   `SELECT o.id,o.total_amount,o.status,o.delivery_address,o.customer_note,o.created_at,u.full_name AS patient_name,u.phone AS patient_phone,
-    GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items
+   `SELECT o.id,o.total_amount,o.status,o.delivery_address,o.customer_note,o.created_at,o.prescription_status,
+    o.prescription_original_name,o.prescription_mime_type,o.prescription_review_note,
+    u.full_name AS patient_name,u.phone AS patient_phone,
+    GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items,
+    MAX(i.requires_prescription) AS has_prescription_item
     FROM medicine_orders o JOIN users u ON u.id=o.patient_id
     JOIN medicine_order_items i ON i.order_id=o.id
     WHERE o.pharmacy_id=? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 100`,[req.pharmacy.id]);
   res.render('pharmacy/orders',{title:'Customer orders',orders,pharmacy:req.pharmacy});
  }catch(err){next(err);}
+});
+router.get('/orders/:id/prescription',async(req,res,next)=>{
+ if(!/^\d+$/.test(req.params.id))return res.sendStatus(404);
+ try{
+  const [rows]=await db.execute('SELECT prescription_file_path,prescription_mime_type FROM medicine_orders WHERE id=? AND pharmacy_id=? AND prescription_status IN (\'pending\',\'approved\',\'rejected\')',[req.params.id,req.pharmacy.id]);
+  if(!rows.length||!rows[0].prescription_file_path)return res.sendStatus(404);
+  const filename=path.basename(rows[0].prescription_file_path);
+  const filePath=path.join(prescriptionRoot,filename);
+  if(!fs.existsSync(filePath))return res.status(404).render('error',{title:'Prescription unavailable',message:'The private prescription file could not be found.'});
+  const ext=path.extname(filename).toLowerCase();
+  const safeTypes={'.pdf':'application/pdf','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png'};
+  const mime=safeTypes[ext];
+  if(!mime||mime!==rows[0].prescription_mime_type)return res.sendStatus(404);
+  await db.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,'prescription_viewed','medicine_order',req.params.id,req.ip]);
+  res.setHeader('Content-Type',mime);
+  res.setHeader('Content-Disposition',`attachment; filename="prescription-${req.params.id}${ext}"`);
+  res.setHeader('Cache-Control','private, no-store, max-age=0');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.sendFile(filePath,err=>{if(err)next(err);});
+ }catch(err){next(err);}
+});
+router.post('/orders/:id/prescription-review',[
+ body('decision').isIn(['approve','reject']),
+ body('review_note').optional({checkFalsy:true}).trim().isLength({max:500})
+],async(req,res,next)=>{
+ const id=req.params.id;
+ if(!/^\d+$/.test(id)){req.flash('error','Invalid order.');return res.redirect('/pharmacy/orders');}
+ const errors=validationResult(req);
+ if(!errors.isEmpty()){req.flash('error','Choose a valid review decision.');return res.redirect('/pharmacy/orders');}
+ let conn;
+ try{
+  conn=await db.getConnection();await conn.beginTransaction();
+  const [rows]=await conn.execute('SELECT id,status,prescription_status FROM medicine_orders WHERE id=? AND pharmacy_id=? FOR UPDATE',[id,req.pharmacy.id]);
+  if(!rows.length||rows[0].prescription_status!=='pending'||rows[0].status!=='pending')throw new Error('This prescription is unavailable or has already been reviewed.');
+  const decision=req.body.decision;
+  const note=String(req.body.review_note||'').trim().slice(0,500)||null;
+  if(decision==='reject'){
+   const [items]=await conn.execute('SELECT product_id,quantity FROM medicine_order_items WHERE order_id=?',[id]);
+   for(const item of items)await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity+? WHERE id=? AND pharmacy_id=?',[item.quantity,item.product_id,req.pharmacy.id]);
+   await conn.execute("UPDATE medicine_orders SET prescription_status='rejected',status='cancelled',prescription_reviewed_by=?,prescription_reviewed_at=NOW(),prescription_review_note=? WHERE id=?",[req.session.user.id,note||'Prescription was not approved by the pharmacy.',id]);
+  }else{
+   await conn.execute("UPDATE medicine_orders SET prescription_status='approved',prescription_reviewed_by=?,prescription_reviewed_at=NOW(),prescription_review_note=? WHERE id=?",[req.session.user.id,note,id]);
+  }
+  await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
+   [req.session.user.id,decision==='approve'?'prescription_approved':'prescription_rejected','medicine_order',id,req.ip]);
+  await conn.commit();
+  req.flash('success',decision==='approve'?'Prescription approved. The order is now eligible for pharmacy confirmation.':'Prescription rejected. The order was cancelled and reserved stock returned.');
+ }catch(err){if(conn)await conn.rollback();req.flash('error',err.message||'Unable to review this prescription.');}
+ finally{if(conn)conn.release();}
+ res.redirect('/pharmacy/orders');
 });
 router.post('/orders/:id/status',async(req,res,next)=>{
  const id=req.params.id,decision=req.body.decision;
@@ -67,8 +124,13 @@ router.post('/orders/:id/status',async(req,res,next)=>{
  let conn;
  try{
   conn=await db.getConnection();await conn.beginTransaction();
-  const [rows]=await conn.execute('SELECT id,status FROM medicine_orders WHERE id=? AND pharmacy_id=? FOR UPDATE',[id,req.pharmacy.id]);
+  const [rows]=await conn.execute(
+   `SELECT o.id,o.status,o.prescription_status,
+    EXISTS(SELECT 1 FROM medicine_order_items i WHERE i.order_id=o.id AND i.requires_prescription=1) AS has_prescription_item
+    FROM medicine_orders o WHERE o.id=? AND o.pharmacy_id=? FOR UPDATE`,[id,req.pharmacy.id]);
   if(!rows.length||rows[0].status!=='pending')throw new Error('This order is unavailable or has already been reviewed.');
+  const order=rows[0];
+  if(decision==='confirm'&&Number(order.has_prescription_item)===1&&order.prescription_status!=='approved')throw new Error('This order cannot be confirmed until its prescription has been approved.');
   if(decision==='cancel'){
    const [items]=await conn.execute('SELECT product_id,quantity FROM medicine_order_items WHERE order_id=?',[id]);
    for(const item of items)await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity+? WHERE id=? AND pharmacy_id=?',[item.quantity,item.product_id,req.pharmacy.id]);

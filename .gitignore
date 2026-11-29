@@ -4,5 +4,7 @@ node_modules/
 npm-debug.log*
 storage/applications/*
 !storage/applications/.gitkeep
+storage/prescriptions/*
+!storage/prescriptions/.gitkeep
 uploads/*
 !uploads/.gitkeep

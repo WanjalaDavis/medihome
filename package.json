@@ -12,7 +12,9 @@
     "migrate-marketplace": "node scripts/migrate-marketplace.js",
     "test:csrf": "node scripts/test-csrf.js",
     "test:marketplace": "node scripts/test-marketplace-transaction.js",
-    "test:appointments": "node scripts/test-appointment-workflow.js"
+    "test:appointments": "node scripts/test-appointment-workflow.js",
+    "migrate-prescriptions": "node scripts/migrate-prescriptions.js",
+    "test:prescriptions": "node scripts/test-prescription-workflow.js"
   },
   "engines": {
     "node": ">=20"

@@ -1,9 +1,50 @@
 const router=require('express').Router();
 const {body,validationResult}=require('express-validator');
+const path=require('path');
+const fs=require('fs');
+const crypto=require('crypto');
+const multer=require('multer');
 const {requireAuth,requireRole}=require('../middleware/auth');
+const {verifyCsrfToken}=require('../middleware/csrf');
 const db=require('../config/db');
 
 router.use(requireAuth);
+
+const prescriptionRoot=path.join(__dirname,'..','storage','prescriptions');
+fs.mkdirSync(prescriptionRoot,{recursive:true});
+const prescriptionStorage=multer.diskStorage({
+  destination:(_req,_file,cb)=>cb(null,prescriptionRoot),
+  filename:(_req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())
+});
+const prescriptionUpload=multer({
+  storage:prescriptionStorage,
+  limits:{fileSize:5*1024*1024,files:1,fields:10,fieldSize:2048},
+  fileFilter:(_req,file,cb)=>{
+    const allowed={'application/pdf':['.pdf'],'image/jpeg':['.jpg','.jpeg'],'image/png':['.png']};
+    const ext=path.extname(file.originalname).toLowerCase();
+    if(!allowed[file.mimetype]||!allowed[file.mimetype].includes(ext))return cb(new Error('Upload a PDF, JPG or PNG prescription only.'));
+    cb(null,true);
+  }
+});
+function handlePrescriptionUpload(req,res,next){
+  prescriptionUpload.single('prescription')(req,res,err=>{
+    if(!err)return next();
+    req.flash('error',err.code==='LIMIT_FILE_SIZE'?'The prescription must be 5 MB or smaller.':'Upload a valid PDF, JPG or PNG prescription.');
+    return res.redirect('/marketplace');
+  });
+}
+async function hasValidPrescriptionSignature(filePath){
+  const handle=await fs.promises.open(filePath,'r');
+  try{
+    const signature=Buffer.alloc(8);
+    const read=await handle.read(signature,0,8,0);
+    const header=signature.subarray(0,read.bytesRead);
+    return header.subarray(0,5).toString()==='%PDF-' ||
+      (header[0]===0xff&&header[1]===0xd8&&header[2]===0xff) ||
+      (header.length===8&&header.equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])));
+  }finally{await handle.close();}
+}
+
 router.get('/',async(req,res,next)=>{
  try{
   const q=String(req.query.q||'').trim().slice(0,100);
@@ -17,17 +58,19 @@ router.get('/',async(req,res,next)=>{
   res.render('marketplace/index',{title:'Medicine marketplace',products,search:q});
  }catch(err){next(err);}
 });
+
 router.get('/orders',requireRole('patient'),async(req,res,next)=>{
  try{
   const [orders]=await db.execute(
-   `SELECT o.id,o.total_amount,o.status,o.delivery_address,o.created_at,ph.name AS pharmacy_name,
-    GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items
+   `SELECT o.id,o.total_amount,o.status,o.delivery_address,o.created_at,o.prescription_status,o.prescription_review_note,
+    ph.name AS pharmacy_name,GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items
     FROM medicine_orders o JOIN pharmacies ph ON ph.id=o.pharmacy_id
     JOIN medicine_order_items i ON i.order_id=o.id
     WHERE o.patient_id=? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 50`,[req.session.user.id]);
   res.render('marketplace/orders',{title:'My medicine orders',orders});
  }catch(err){next(err);}
 });
+
 router.post('/orders',requireRole('patient'),[
  body('product_id').isInt({min:1}),
  body('quantity').isInt({min:1,max:10}),
@@ -44,11 +87,11 @@ router.post('/orders',requireRole('patient'),[
     WHERE p.id=? AND p.status='active' FOR UPDATE`,[req.body.product_id]);
   if(!rows.length||rows[0].approval_status!=='approved')throw new Error('This product is no longer available.');
   const product=rows[0],quantity=Number(req.body.quantity);
-  if(product.requires_prescription)throw new Error('This medicine requires a valid prescription. Prescription-enabled ordering will be added after the secure prescription review workflow is ready.');
+  if(product.requires_prescription)throw new Error('This medicine requires a prescription. Use the prescription upload option on its product card.');
   if(product.stock_quantity<quantity)throw new Error('There is not enough stock for the quantity requested.');
   const total=Number(product.price)*quantity;
   const [order]=await conn.execute(
-   "INSERT INTO medicine_orders(patient_id,pharmacy_id,total_amount,status,delivery_address,customer_note) VALUES(?,?,?,'pending',?,?)",
+   "INSERT INTO medicine_orders(patient_id,pharmacy_id,total_amount,status,delivery_address,customer_note,prescription_status) VALUES(?,?,?,'pending',?,?,'not_required')",
    [req.session.user.id,product.pharmacy_id,total,req.body.delivery_address.trim(),String(req.body.customer_note||'').trim().slice(0,500)||null]);
   await conn.execute(
    'INSERT INTO medicine_order_items(order_id,product_id,product_name,quantity,unit_price,subtotal,requires_prescription) VALUES(?,?,?,?,?,?,?)',
@@ -62,4 +105,48 @@ router.post('/orders',requireRole('patient'),[
  }catch(err){if(conn)await conn.rollback();req.flash('error',err.message||'Could not place the order.');res.redirect('/marketplace');}
  finally{if(conn)conn.release();}
 });
+
+router.post('/orders/prescription',requireRole('patient'),handlePrescriptionUpload,verifyCsrfToken,[
+ body('product_id').isInt({min:1}),
+ body('quantity').isInt({min:1,max:10}),
+ body('delivery_address').trim().isLength({min:5,max:255}),
+ body('prescription_consent').equals('yes')
+],async(req,res,next)=>{
+ const savedFile=req.file?.path;
+ let conn;
+ try{
+  const errors=validationResult(req);
+  if(!errors.isEmpty())throw new Error('Check the medicine, quantity and delivery address.');
+  if(!req.file)throw new Error('Attach a valid prescription before submitting this request.');
+  if(!await hasValidPrescriptionSignature(savedFile))throw new Error('The uploaded file does not contain a valid PDF, JPG or PNG file signature.');
+  conn=await db.getConnection();await conn.beginTransaction();
+  const [rows]=await conn.execute(
+   `SELECT p.id,p.name,p.price,p.stock_quantity,p.requires_prescription,p.pharmacy_id,ph.approval_status
+    FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id
+    WHERE p.id=? AND p.status='active' FOR UPDATE`,[req.body.product_id]);
+  if(!rows.length||rows[0].approval_status!=='approved')throw new Error('This product is no longer available from an approved pharmacy.');
+  const product=rows[0],quantity=Number(req.body.quantity);
+  if(!product.requires_prescription)throw new Error('This product does not require a prescription. Use the ordinary order request instead.');
+  if(product.stock_quantity<quantity)throw new Error('There is not enough stock for the quantity requested.');
+  const total=Number(product.price)*quantity;
+  const [order]=await conn.execute(
+   "INSERT INTO medicine_orders(patient_id,pharmacy_id,total_amount,status,delivery_address,customer_note,prescription_status,prescription_file_path,prescription_original_name,prescription_mime_type,prescription_file_size,prescription_consent_at) VALUES(?,?,?,'pending',?,?,'pending',?,?,?,?,NOW())",
+   [req.session.user.id,product.pharmacy_id,total,req.body.delivery_address.trim(),String(req.body.customer_note||'').trim().slice(0,500)||null,path.basename(savedFile),path.basename(req.file.originalname).slice(0,255),req.file.mimetype,req.file.size]);
+  await conn.execute(
+   'INSERT INTO medicine_order_items(order_id,product_id,product_name,quantity,unit_price,subtotal,requires_prescription) VALUES(?,?,?,?,?,?,?)',
+   [order.insertId,product.id,product.name,quantity,product.price,total,1]);
+  await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity-? WHERE id=?',[quantity,product.id]);
+  await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
+   [req.session.user.id,'prescription_order_submitted','medicine_order',order.insertId,req.ip]);
+  await conn.commit();
+  req.flash('success','Your prescription and order request were submitted securely. The pharmacy must review the prescription before it can confirm the order.');
+  res.redirect('/marketplace/orders');
+ }catch(err){
+  if(conn)await conn.rollback();
+  if(savedFile)fs.unlink(savedFile,()=>{});
+  req.flash('error',err.message||'Could not submit the prescription request.');
+  res.redirect('/marketplace');
+ }finally{if(conn)conn.release();}
+});
+
 module.exports=router;
