@@ -1,0 +1,33 @@
+﻿<%
+const navActive = activeNav==='profile'?'pharmacy-profile':activeNav==='settings'?'pharmacy-settings':activeNav;
+const pharmacyLabel = typeof pharmacy !== 'undefined' && pharmacy && pharmacy.name ? pharmacy.name : currentUser.name;
+const pharmacyNav = [
+  {section:'PHARMACY',items:[
+    ['pharmacy-overview','/dashboard','grid-1x2','Workspace'],
+    ['inventory','/pharmacy/products','boxes','Medicine inventory'],
+    ['add-medicine','/pharmacy/products/new','plus-circle','Add medicine'],
+    ['customer-orders','/pharmacy/orders','bag-check','Customer orders'],
+    ['prescription-inbox','/prescriptions/pharmacy/inbox','file-earmark-medical','Prescription inbox'],
+    ['refills','/medications/pharmacy/refills','arrow-repeat','Refill requests']
+  ]},
+  {section:'ACCOUNT',items:[
+    ['pharmacy-profile','/profile','person-circle','My profile'],
+    ['pharmacy-settings','/settings','gear','Settings']
+  ]}
+];
+%>
+<aside class="portal-sidebar" id="portalSidebar">
+  <a class="brand portal-brand" href="/dashboard"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a>
+  <div class="portal-nav-scroll">
+    <% pharmacyNav.forEach(group=>{ %>
+      <div class="portal-nav-section"><span><%= group.section %></span></div>
+      <% group.items.forEach(item=>{ %>
+        <a class="portal-nav-link <%= (typeof navActive !== 'undefined' ? navActive : activeNav)===item[0]?'active':'' %>" href="<%= item[1] %>" <% if((typeof navActive !== 'undefined' ? navActive : activeNav)===item[0]){ %>aria-current="page"<% } %>><i class="bi bi-<%= item[2] %>"></i><span><%= item[3] %></span></a>
+      <% }) %>
+    <% }) %>
+  </div>
+  <div class="portal-sidebar-bottom">
+    <div class="portal-help"><i class="bi bi-shield-check"></i><b>Pharmacy workspace</b><small>Manage orders, prescriptions and stock in one place.</small><a href="/settings">Account settings <i class="bi bi-arrow-up-right"></i></a></div>
+    <div class="portal-user"><span class="user-avatar"><%= (pharmacyLabel||'P').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><span class="portal-user-meta"><b><%= pharmacyLabel %></b><small>Approved pharmacy</small></span><form action="/logout" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="icon-button" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div>
+  </div>
+</aside>

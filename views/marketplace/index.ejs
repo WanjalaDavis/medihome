@@ -1,7 +1,8 @@
+<% const activeNav='marketplace'; %>
 <%- include('../partials/head') %>
-<div class="market-shell">
-<nav class="market-nav"><a class="brand" href="/"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a><div class="d-flex gap-2"><a class="btn btn-light rounded-pill" href="/dashboard">Dashboard</a><a class="btn btn-outline-primary rounded-pill" href="/marketplace/orders">My orders</a></div></nav>
-<main class="market-content"><%- include('../partials/alerts') %>
+<div class="portal-layout">
+<%- include('../partials/patient-sidebar',{activeNav}) %>
+<main class="portal-main market-content"><div class="portal-mobile-bar"><button class="icon-button" type="button" data-portal-toggle aria-label="Open navigation"><i class="bi bi-list"></i></button><span class="fw-bold">MediHome workspace</span></div><%- include('../partials/alerts') %>
 <div class="market-heading"><div><span class="eyebrow">APPROVED PHARMACY NETWORK</span><h1>Medicine, made <span>simpler.</span></h1><p>Browse available products from pharmacies approved by MediHome.</p></div><div class="market-trust"><i class="bi bi-shield-check"></i> Approved pharmacies only</div></div>
 <form class="market-search" method="GET" action="/marketplace"><i class="bi bi-search"></i><input name="q" value="<%= search %>" placeholder="Search medicines or pharmacies..." aria-label="Search medicines"><button class="btn btn-primary rounded-pill px-4">Search</button></form>
 <div class="d-flex justify-content-between align-items-center mb-3"><h2 class="market-section-title">Available products</h2><span class="text-muted small"><%= products.length %> results</span></div>

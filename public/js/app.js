@@ -44,3 +44,7 @@ function updateMatch() {
   confirmPassword.setCustomValidity(match ? '' : 'Passwords do not match.');
 }
 if (confirmPassword) confirmPassword.addEventListener('input', updateMatch);
+
+// Shared portal sidebar controls
+document.querySelectorAll('[data-portal-toggle]').forEach(button => { button.addEventListener('click', () => document.getElementById('portalSidebar')?.classList.toggle('is-open')); });
+document.addEventListener('click', event => { const sidebar=document.getElementById('portalSidebar'); if(!sidebar||!sidebar.classList.contains('is-open'))return; if(event.target.closest('[data-portal-toggle]')||event.target.closest('#portalSidebar'))return; sidebar.classList.remove('is-open'); });

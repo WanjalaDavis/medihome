@@ -1,0 +1,39 @@
+﻿<%
+const patientNav = [
+  {section:'CARE',items:[
+    ['overview','/dashboard','grid-1x2','Overview'],
+    ['find-care','/appointments','search-heart','Find a professional'],
+    ['appointments','/appointments/mine','calendar2-week','My appointments'],
+    ['home-visits','/home-visits','house-heart','Home visits']
+  ]},
+  {section:'MEDICINES',items:[
+    ['marketplace','/marketplace','capsule','Medicine marketplace'],
+    ['orders','/marketplace/orders','bag-check','My orders'],
+    ['prescriptions','/prescriptions/mine','file-earmark-medical','Prescriptions'],
+    ['medications','/medications','capsule-pill','Medications']
+  ]},
+  {section:'HEALTH & SUPPORT',items:[
+    ['records','/medical-records','clipboard2-pulse','Medical records'],
+    ['messages','/messages','chat-dots','Messages']
+  ]},
+  {section:'ACCOUNT',items:[
+    ['profile','/profile','person-circle','My profile'],
+    ['settings','/settings','gear','Settings']
+  ]}
+];
+%>
+<aside class="portal-sidebar" id="portalSidebar">
+  <a class="brand portal-brand" href="/dashboard"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a>
+  <div class="portal-nav-scroll">
+    <% patientNav.forEach(group=>{ %>
+      <div class="portal-nav-section"><span><%= group.section %></span></div>
+      <% group.items.forEach(item=>{ %>
+        <a class="portal-nav-link <%= (typeof navActive !== 'undefined' ? navActive : activeNav)===item[0]?'active':'' %>" href="<%= item[1] %>" <% if((typeof navActive !== 'undefined' ? navActive : activeNav)===item[0]){ %>aria-current="page"<% } %>><i class="bi bi-<%= item[2] %>"></i><span><%= item[3] %></span></a>
+      <% }) %>
+    <% }) %>
+  </div>
+  <div class="portal-sidebar-bottom">
+    <div class="portal-help"><i class="bi bi-shield-check"></i><b>Here for your health</b><small>Your care, records and conversations in one secure place.</small><a href="/messages">Get support <i class="bi bi-arrow-up-right"></i></a></div>
+    <div class="portal-user"><span class="user-avatar"><%= (currentUser.name||'U').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><span class="portal-user-meta"><b><%= currentUser.name %></b><small>Patient account</small></span><form action="/logout" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="icon-button" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div>
+  </div>
+</aside>

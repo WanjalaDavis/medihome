@@ -1,5 +1,6 @@
+<% const activeNav='messages'; %>
 <%- include('../partials/head') %>
-<div class="mh-chat-app" id="mhChatApp" data-user-id="<%= currentUser.id %>" data-user-role="<%= currentUser.role %>" data-csrf="<%= csrfToken %>">
+<div class="portal-layout"><%- include(currentUser.role==='pharmacy'?'../partials/pharmacy-sidebar':'../partials/patient-sidebar',{activeNav}) %><main class="portal-main"><div class="portal-mobile-bar"><button class="icon-button" type="button" data-portal-toggle aria-label="Open navigation"><i class="bi bi-list"></i></button><span class="fw-bold">MediHome workspace</span></div><div class="mh-chat-app" id="mhChatApp" data-user-id="<%= currentUser.id %>" data-user-role="<%= currentUser.role %>" data-csrf="<%= csrfToken %>">
  <aside class="mh-chat-sidebar">
   <header class="mh-chat-brand"><a href="/dashboard"><span class="mh-brand-icon"><i class="bi bi-heart-pulse-fill"></i></span><b>Medi<span>Home</span></b></a><div><a href="/profile" title="Profile"><i class="bi bi-person-circle"></i></a><a href="/settings" title="Settings"><i class="bi bi-gear"></i></a></div></header>
   <div class="mh-chat-sidebar-title"><div><h1>Messages</h1><small>Private healthcare conversations</small></div><span class="mh-online-dot" title="Secure chat"></span></div>
@@ -27,4 +28,4 @@
 </div>
 <div class="mh-call-modal" id="mhCallModal" hidden><div class="mh-call-card"><div class="mh-call-top"><span class="mh-avatar" id="mhCallAvatar">MH</span><button id="mhCallClose" aria-label="Close call"><i class="bi bi-x-lg"></i></button></div><h3 id="mhCallName">MediHome call</h3><p id="mhCallState">Connecting…</p><div class="mh-video-stage"><video id="mhRemoteVideo" autoplay playsinline></video><video id="mhLocalVideo" autoplay muted playsinline></video><div class="mh-call-audio-icon" id="mhAudioOnlyIcon"><i class="bi bi-telephone"></i></div></div><div class="mh-call-controls"><button id="mhMute" title="Mute microphone"><i class="bi bi-mic"></i></button><button id="mhCamera" title="Turn camera off"><i class="bi bi-camera-video"></i></button><button class="mh-hangup" id="mhHangup" title="End call"><i class="bi bi-telephone-x-fill"></i></button></div></div></div>
 <script src="/socket.io/socket.io.js"></script><script src="/js/chat.js"></script>
-<%- include('../partials/footer') %>
+</div></div><%- include('../partials/footer') %>
