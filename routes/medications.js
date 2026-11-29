@@ -1,4 +1,6 @@
 const router=require('express').Router();
+const crypto=require('crypto');
+const {encryptPushSubscription}=require('../services/push-subscription-crypto');
 const {body,validationResult}=require('express-validator');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
@@ -10,8 +12,11 @@ router.get('/',requireRole('patient'),async(req,res,next)=>{try{
  const [today]=await db.execute("SELECT s.id AS schedule_id,s.reminder_time,i.medicine_name,i.strength,i.dosage,i.frequency,a.status AS adherence_status,a.note FROM medication_schedules s JOIN clinical_prescription_items i ON i.id=s.prescription_item_id JOIN clinical_prescriptions cp ON cp.id=i.prescription_id LEFT JOIN medication_adherence a ON a.schedule_id=s.id AND a.due_date=CURDATE() WHERE s.patient_id=? AND cp.status='active' AND (cp.expires_at IS NULL OR cp.expires_at>NOW()) AND s.active=1 AND s.start_date<=CURDATE() AND (s.end_date IS NULL OR s.end_date>=CURDATE()) ORDER BY s.reminder_time",[patient]);
  const [history]=await db.execute("SELECT a.due_date,a.status,a.note,a.recorded_at,i.medicine_name,i.strength,s.reminder_time FROM medication_adherence a JOIN medication_schedules s ON s.id=a.schedule_id JOIN clinical_prescription_items i ON i.id=s.prescription_item_id WHERE a.patient_id=? ORDER BY a.due_date DESC,a.recorded_at DESC LIMIT 60",[patient]);
  const [refills]=await db.execute("SELECT r.*,i.medicine_name,i.strength,ph.name AS pharmacy_name FROM medication_refill_requests r JOIN clinical_prescription_items i ON i.id=r.prescription_item_id JOIN pharmacies ph ON ph.id=r.pharmacy_id WHERE r.patient_id=? ORDER BY r.created_at DESC LIMIT 50",[patient]);
+ await db.execute('INSERT IGNORE INTO medication_notification_preferences(patient_id) VALUES(?)',[patient]);
+ const [[preferences]]=await db.execute('SELECT email_enabled,push_enabled FROM medication_notification_preferences WHERE patient_id=?',[patient]);
+ const [[pushCount]]=await db.execute('SELECT COUNT(*) AS total FROM medication_push_subscriptions WHERE patient_id=?',[patient]);
  const [pharmacies]=await db.execute("SELECT id,name,address FROM pharmacies WHERE approval_status='approved' ORDER BY name");
- res.render('medications/index',{title:'Medication management',items,schedules,today,history,refills,pharmacies});
+ res.render('medications/index',{title:'Medication management',items,schedules,today,history,refills,pharmacies,preferences,pushCount:Number(pushCount.total),pushConfigured:Boolean(process.env.VAPID_PUBLIC_KEY)});
  }catch(e){next(e);}});
 router.post('/schedules',requireRole('patient'),body('prescription_item_id').isInt({min:1}),body('reminder_time').matches(/^([01]\d|2[0-3]):[0-5]\d$/),body('start_date').isISO8601(),body('end_date').optional({checkFalsy:true}).isISO8601(),async(req,res)=>{try{
  if(!validationResult(req).isEmpty())throw new Error('Enter a valid medicine, reminder time and start date.');
@@ -64,4 +69,37 @@ router.post('/pharmacy/refills/:id',requireRole('pharmacy'),body('decision').isI
  await c.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'medication_refill_'+status,'medication_refill_request',r.id,req.ip]);
  await c.commit();req.flash('success',status==='approved'?'Refill request approved. The patient can now arrange a new medicine order.':'Refill request declined.');
  }catch(e){if(c)await c.rollback();req.flash('error',e.message||'Could not review refill request.');}finally{if(c)c.release();}res.redirect('/medications/pharmacy/refills');});
+
+router.post('/notifications/preferences',requireRole('patient'),async(req,res)=>{try{
+ const enabled=req.body.email_enabled==='1'?1:0;
+ await db.execute('INSERT INTO medication_notification_preferences(patient_id,email_enabled) VALUES(?,?) ON DUPLICATE KEY UPDATE email_enabled=VALUES(email_enabled)',[req.session.user.id,enabled]);
+ req.flash('success','Email reminder preferences saved.');
+ }catch(e){req.flash('error','Could not save notification preferences.');}res.redirect('/medications');});
+router.get('/push/public-key',requireRole('patient'),(req,res)=>{
+ if(!process.env.VAPID_PUBLIC_KEY)return res.status(503).json({error:'Browser push notifications are not configured on this server.'});
+ res.set('Cache-Control','no-store').json({publicKey:process.env.VAPID_PUBLIC_KEY});
+});
+router.post('/push/subscribe',requireRole('patient'),async(req,res)=>{
+ try{
+  const sub=req.body.subscription;
+  if(!sub||typeof sub.endpoint!=='string'||!sub.endpoint.startsWith('https://')||sub.endpoint.length>2048||!sub.keys||typeof sub.keys.p256dh!=='string'||typeof sub.keys.auth!=='string'||sub.keys.p256dh.length>200||sub.keys.auth.length>100)throw new Error('Invalid browser push subscription.');
+  const hash=crypto.createHash('sha256').update(sub.endpoint).digest('hex');
+  const [[existing]]=await db.execute('SELECT patient_id FROM medication_push_subscriptions WHERE endpoint_hash=?',[hash]);
+  if(existing&&Number(existing.patient_id)!==Number(req.session.user.id))throw new Error('This browser subscription is already linked to another account. Unsubscribe it there first.');
+  await db.execute('INSERT INTO medication_push_subscriptions(patient_id,endpoint_hash,subscription_json) VALUES(?,?,?) ON DUPLICATE KEY UPDATE subscription_json=VALUES(subscription_json),updated_at=NOW()',[req.session.user.id,hash,encryptPushSubscription(JSON.stringify(sub))]);
+  await db.execute('INSERT INTO medication_notification_preferences(patient_id,push_enabled) VALUES(?,1) ON DUPLICATE KEY UPDATE push_enabled=1',[req.session.user.id]);
+  res.json({ok:true});
+ }catch(e){res.status(400).json({error:e.message||'Could not save browser subscription.'});}
+});
+router.post('/push/unsubscribe',requireRole('patient'),async(req,res)=>{
+ try{
+  const endpoint=req.body.endpoint;
+  if(typeof endpoint!=='string'||!endpoint.startsWith('https://'))throw new Error('Invalid browser subscription.');
+  const hash=crypto.createHash('sha256').update(endpoint).digest('hex');
+  await db.execute('DELETE FROM medication_push_subscriptions WHERE patient_id=? AND endpoint_hash=?',[req.session.user.id,hash]);
+  const [[remaining]]=await db.execute('SELECT COUNT(*) AS total FROM medication_push_subscriptions WHERE patient_id=?',[req.session.user.id]);
+  if(!Number(remaining.total))await db.execute('UPDATE medication_notification_preferences SET push_enabled=0 WHERE patient_id=?',[req.session.user.id]);
+  res.json({ok:true});
+ }catch(e){res.status(400).json({error:e.message||'Could not unsubscribe browser.'});}
+});
 module.exports=router;

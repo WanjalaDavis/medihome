@@ -39,7 +39,10 @@
     "migrate:prescription-checkout": "node scripts/migrate-prescription-checkout.js",
     "test:prescription-checkout": "node scripts/test-prescription-checkout.js",
     "migrate:medications": "node scripts/migrate-medication-management.js",
-    "test:medications": "node scripts/test-medication-management.js"
+    "test:medications": "node scripts/test-medication-management.js",
+    "migrate:medication-notifications": "node scripts/migrate-medication-notifications.js",
+    "setup:push": "node scripts/setup-web-push.js",
+    "test:medication-notifications": "node scripts/test-medication-notifications.js"
   },
   "engines": {
     "node": ">=20"
@@ -58,7 +61,8 @@
     "multer": "^2.5.0",
     "mysql2": "^3.24.6",
     "nodemailer": "^10.6.1",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

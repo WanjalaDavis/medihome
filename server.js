@@ -67,7 +67,7 @@ io.on('connection',socket=>{
  socket.on('call:signal',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to)&&data.candidate)io.to('user:'+to).emit('call:signal',{from:me,candidate:data.candidate});}catch{}});
  socket.on('call:end',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to))io.to('user:'+to).emit('call:ended',{from:me});}catch{}});
 });
-server.listen(PORT,()=>console.log(`MediHome running at http://localhost:${PORT}`));
+server.listen(PORT,()=>{console.log(`MediHome running at http://localhost:${PORT}`);require('./services/medication-notifier').start();});
 
 
 

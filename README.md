@@ -173,4 +173,14 @@ Refill requests are separate from medicine orders and payments. The patient can 
 
 Run `npm run migrate:medications` to create medication schedule, adherence and refill-request tables. Run `npm run test:medications` for the transaction-backed workflow test.
 
-Reminder limitation: these are in-app schedule prompts and manual adherence records. They do not send background push notifications, SMS or email alerts when the browser is closed.
+Medication reminders now support automated email and opt-in browser push notifications. SMS reminders are not included.
+
+
+## Automated medication notifications
+- The Node.js app starts a reminder worker that checks every 30 seconds for active prescribed medication schedules that have become due. It queues one reminder per schedule per local database date, avoids sending a reminder when the patient has already recorded a dose that day, and tracks email/push delivery independently.
+- Email reminders use the existing SMTP transporter and the patient's registered email address. Message content is intentionally generic and does not disclose medicine names or dosage in email subject lines or previews.
+- Browser push uses the Web Push protocol with VAPID keys and a root-scope service worker. Patients explicitly opt in from **/medications** on each browser/device; push requires HTTPS (localhost is supported for development) and browser notification permission.
+- Run `npm run migrate:medication-notifications` once after updating an existing database. Run `npm run setup:push` to generate VAPID keys in the private local `.env`. Never commit or share `VAPID_PRIVATE_KEY`; configure all three VAPID values as environment variables on the hosted server as well. Keep `SESSION_SECRET` stable because stored browser subscriptions are encrypted with a key derived from it. Rotating this secret requires users to subscribe their browsers again.
+- Configure SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS and MAIL_FROM for email delivery. APP_BASE_URL must be the public HTTPS application URL in the hosted environment.
+- Delivery attempts are recorded in medication_reminder_notifications. Transient failures are retried after five minutes, up to five attempts; expired browser subscriptions are removed automatically.
+- The reminder worker requires a continuously running Node.js process. A serverless deployment that suspends processes needs a separately scheduled worker/cron job. Push is best-effort and depends on device/browser permission, connectivity and OS notification settings; it is not an emergency alert system.
