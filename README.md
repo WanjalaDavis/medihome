@@ -16,8 +16,10 @@ Integrated digital healthcare marketplace and home healthcare platform.
 6. Apply the medicine marketplace migration: npm run migrate-marketplace.
 7. Apply the prescription workflow migration: npm run migrate-prescriptions.
 8. Apply the M-Pesa payment migration: npm run migrate:payments.
-9. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
-10. Start the app: npm run dev, then visit http://localhost:3000.
+9. Apply the medicine order tracking migration: npm run migrate:tracking.
+10. Apply courier and live-delivery schema: npm run migrate:delivery.
+11. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
+12. Start the app: npm run dev, then visit http://localhost:3000.
 
 ## Provider verification
 All public signups create patient accounts. A signed-in patient can submit a professional, pharmacy or institution application at /apply. Applications require a current PDF/JPG/PNG licence document (max 5 MB), stored in storage/applications outside the public web root. Administrators review the application and can securely open its document from the admin verification queue. Approval activates the account; rejection prevents provider access.
@@ -33,6 +35,7 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - Prescription requests remain pending until the pharmacy reviews them. Approval is recorded with reviewer and timestamp; only then can the pharmacy confirm the order.
 - Rejection cancels the order, records the decision and returns reserved stock. The patient sees the review state and any pharmacy note.
 - File extension and declared MIME type are checked, followed by PDF/JPEG/PNG file-signature validation. Production deployment should add malware scanning, encrypted storage, retention/deletion controls and access monitoring.
+- The patient My Orders page now includes a chronological event timeline for order request, prescription review, pharmacy confirmation, M-Pesa result, preparation, dispatch, completion and cancellation. Existing orders receive a baseline event when the tracking migration is applied.
 
 ## M-Pesa and order fulfilment
 - Safaricom Daraja STK Push is implemented through a dedicated service with OAuth access-token caching, Kenyan phone normalization and Nairobi-time STK password generation.
@@ -41,11 +44,17 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - Sandbox API base is https://sandbox.safaricom.co.ke. Production uses https://api.safaricom.co.ke and must only be enabled after Safaricom production approval and a live business shortcode/passkey are configured.
 - Patients can pay only after the pharmacy confirms the order and any required prescription has been approved. STK Push requests use the server-stored order total; amounts must be whole Kenyan shillings and cannot exceed KES 150,000 per prompt.
 - A payment is marked paid only after a callback matches the stored CheckoutRequestID, expected amount, expected phone number and a unique M-Pesa receipt. Duplicate callbacks are idempotent. Mismatched or late callbacks are flagged for manual review.
-- Pharmacies can move paid orders through confirmed → processing → dispatched → completed. Preparation and dispatch are blocked until payment is confirmed.
+- Pharmacies confirm paid orders and start preparation. A courier confirms collection to move the order to dispatched; the patient handover PIN is required to mark it completed. Preparation is blocked until payment is confirmed.
+- Every pharmacy fulfilment transition is recorded in the order event history and shown to the patient. Payment failures and manual-review states are also recorded.
 - Unpaid pending/confirmed orders may be cancelled with reserved stock restored. Paid orders cannot be cancelled in the pharmacy workflow because automated refunds are not implemented.
+- Pharmacies assign active courier accounts to paid orders that have entered preparation. Courier accounts are created by an administrator using npm run create-courier.
+- Couriers confirm pharmacy collection, optionally start GPS sharing from their phone, update delivery progress and verify a six-digit patient handover PIN before an order can be marked completed.
+- Patients see the courier's name, phone, handover PIN and a live OpenStreetMap view while a courier shares GPS. The map refreshes every five seconds; the courier browser submits GPS updates about every eight seconds.
+- GPS is opt-in per courier, requires HTTPS and browser location permission, and stops when the courier stops sharing or closes the page. Old GPS points are pruned after two hours and cleared when delivery is completed. This is not guaranteed continuous tracking if the courier's phone loses connectivity, GPS permission or battery.
+- The six-digit handover PIN is encrypted for patient display and stored as a bcrypt hash for courier verification. Keep SESSION_SECRET stable; rotating it makes existing patient PINs unreadable.
+- Live GPS and delivery confirmation are prototype features; production should add courier identity checks, SMS delivery PINs, consent/privacy notices, retention controls, background tracking policy, delivery exception handling and monitoring. Automatic dispensing and external delivery-provider integration are not implemented.
 - This local-only app cannot receive Safaricom callbacks from the internet. Use a secure HTTPS tunnel or deploy the app with a stable public HTTPS URL before enabling sandbox STK Push.
 - Do not commit consumer keys, consumer secrets, passkeys, callback tokens or live credentials. Never ask a patient for their M-Pesa PIN.
-- No GPS courier tracking, automatic dispensing, refunds or payment reconciliation dashboard is implemented yet.
 
 ## Appointment booking
 - Patients can search MediHome-verified professionals at /appointments and request future appointments.
@@ -72,4 +81,9 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - npm run test:mpesa — checks Kenyan phone normalization, STK password generation, callback metadata parsing and callback-token comparison.
 - npm run test:payments — checks payment-attempt persistence, paid-state reconciliation and unique checkout IDs in a rolled-back test transaction.
 - npm run migrate:payments — creates M-Pesa payment records and the order payment state.
+- npm run migrate:tracking — creates the patient order event history and adds a baseline for existing orders.
+- npm run migrate:delivery — adds courier accounts, delivery assignments, patient handover PINs and GPS storage.
+- npm run create-courier — creates a courier account from the local administrator terminal; the password is entered without echoing.
+- npm run test:delivery — checks courier assignment, PIN encryption/hash verification, GPS coordinate persistence and ownership in a rolled-back test transaction.
+- npm run test:tracking — checks order timeline persistence and patient-owned order lookup in a rolled-back test transaction.
 - npm audit — checks dependency advisories.

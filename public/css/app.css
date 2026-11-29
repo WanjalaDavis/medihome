@@ -34,3 +34,17 @@
 
 /* Verified professional directory */
 .provider-directory-card{position:relative}.provider-directory-avatar{width:58px;height:58px;border-radius:18px;background:linear-gradient(145deg,#e0f4eb,#edf5ff);color:#187b70;display:grid;place-items:center;font-weight:850;font-size:1.05rem;margin-bottom:14px}.provider-directory-verified{position:absolute;right:19px;top:22px;color:#21876c;background:#edf8f2;border-radius:30px;padding:6px 9px;font-size:.6rem;font-weight:750}.provider-directory-card h3{margin:0 0 6px}.provider-profession{font-size:.73rem;color:#607c75;font-weight:700}.provider-regulator{font-size:.65rem;color:#879590;line-height:1.6;padding:11px;background:#f7faf8;border-radius:9px;margin-top:13px}.provider-regulator i{color:#19816f;margin-right:5px}
+
+/* Patient order tracking timeline */
+.order-timeline{border-top:1px solid #e8edf0;padding-top:1.1rem}
+.tracking-list{list-style:none;margin:0;padding:0 0 0 .35rem}
+.tracking-item{position:relative;display:flex;gap:.9rem;padding:0 0 1.15rem 1.35rem;border-left:2px solid #dce7e7;margin-left:.38rem}
+.tracking-item:last-child{border-left-color:transparent;padding-bottom:0}
+.tracking-dot{position:absolute;left:-.43rem;top:.12rem;width:.78rem;height:.78rem;border-radius:50%;background:#a8b9bd;border:2px solid #fff;box-shadow:0 0 0 1px #a8b9bd}
+.tracking-current .tracking-dot{background:#0b8f83;box-shadow:0 0 0 1px #0b8f83}
+.tracking-item strong{display:block;color:#183b42;font-size:.92rem}
+.tracking-item p{margin:.2rem 0;color:#62747b;font-size:.86rem}
+.tracking-item small{color:#84939a;font-size:.75rem}
+
+/* Live delivery map */
+.delivery-map{height:280px;min-height:220px;border-radius:16px;overflow:hidden;border:1px solid #dce7e7;background:#edf3f3}

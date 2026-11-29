@@ -25,6 +25,7 @@ app.use('/',require('./routes/auth'));
 app.use('/apply',require('./routes/applications'));
 app.use('/marketplace',require('./routes/marketplace'));
 app.use('/pharmacy',require('./routes/pharmacy'));
+app.use('/',require('./routes/delivery'));
 app.use('/appointments',require('./routes/appointments'));
 app.use('/provider',require('./routes/provider'));
 app.use('/payments',require('./routes/payments'));

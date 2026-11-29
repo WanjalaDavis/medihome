@@ -1,4 +1,4 @@
-const router=require('express').Router();
+﻿const router=require('express').Router();
 const {body,validationResult}=require('express-validator');
 const path=require('path');
 const fs=require('fs');
@@ -7,6 +7,7 @@ const multer=require('multer');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const {verifyCsrfToken}=require('../middleware/csrf');
 const db=require('../config/db');
+const {decrypt}=require('../services/delivery-code');
 
 router.use(requireAuth);
 
@@ -63,10 +64,22 @@ router.get('/orders',requireRole('patient'),async(req,res,next)=>{
  try{
   const [orders]=await db.execute(
    `SELECT o.id,o.total_amount,o.status,o.payment_status,o.delivery_address,o.created_at,o.prescription_status,o.prescription_review_note,
-    ph.name AS pharmacy_name,GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items
+    ph.name AS pharmacy_name,GROUP_CONCAT(CONCAT(i.product_name,' Ã— ',i.quantity) SEPARATOR ', ') AS items
     FROM medicine_orders o JOIN pharmacies ph ON ph.id=o.pharmacy_id
     JOIN medicine_order_items i ON i.order_id=o.id
     WHERE o.patient_id=? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 50`,[req.session.user.id]);
+  if(orders.length){
+   const ids=orders.map(o=>o.id), marks=ids.map(()=>'?').join(',');
+   const [events]=await db.execute('SELECT order_id,status,title,description,created_at FROM medicine_order_events WHERE order_id IN ('+marks+') ORDER BY created_at ASC,id ASC',ids);
+   const byOrder=new Map();for(const event of events){if(!byOrder.has(event.order_id))byOrder.set(event.order_id,[]);byOrder.get(event.order_id).push(event);}
+   for(const order of orders)order.timeline=byOrder.get(order.id)||[];
+  }
+  if(orders.length){
+   const ids=orders.map(o=>o.id),marks=ids.map(()=>'?').join(',');
+   const [deliveries]=await db.execute("SELECT d.order_id,d.status,d.delivery_address,d.delivery_code_enc,u.full_name AS courier_name,u.phone AS courier_phone FROM medicine_deliveries d JOIN users u ON u.id=d.courier_user_id WHERE d.order_id IN ("+marks+")",ids);
+   const byId=new Map(deliveries.map(d=>[Number(d.order_id),d]));
+   for(const order of orders){order.delivery=byId.get(Number(order.id))||null;if(order.delivery){try{order.delivery.patientCode=decrypt(order.delivery.delivery_code_enc);}catch{order.delivery.patientCode=null;}}}
+  }
   res.render('marketplace/orders',{title:'My medicine orders',orders});
  }catch(err){next(err);}
 });
@@ -97,6 +110,7 @@ router.post('/orders',requireRole('patient'),[
    'INSERT INTO medicine_order_items(order_id,product_id,product_name,quantity,unit_price,subtotal,requires_prescription) VALUES(?,?,?,?,?,?,?)',
    [order.insertId,product.id,product.name,quantity,product.price,total,0]);
   await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity-? WHERE id=?',[quantity,product.id]);
+  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[order.insertId,'pending','Order request received','Your order has been sent to the pharmacy for review.',req.session.user.id]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
    [req.session.user.id,'medicine_order_placed','medicine_order',order.insertId,req.ip]);
   await conn.commit();
@@ -136,6 +150,7 @@ router.post('/orders/prescription',requireRole('patient'),handlePrescriptionUplo
    'INSERT INTO medicine_order_items(order_id,product_id,product_name,quantity,unit_price,subtotal,requires_prescription) VALUES(?,?,?,?,?,?,?)',
    [order.insertId,product.id,product.name,quantity,product.price,total,1]);
   await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity-? WHERE id=?',[quantity,product.id]);
+  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[order.insertId,'pending','Prescription submitted','Your prescription and order request are awaiting pharmacy review.',req.session.user.id]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
    [req.session.user.id,'prescription_order_submitted','medicine_order',order.insertId,req.ip]);
   await conn.commit();

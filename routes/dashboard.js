@@ -5,6 +5,7 @@ router.get('/',requireAuth,async(req,res,next)=>{
  try{
   const user=req.session.user;
   if(user.role==='admin')return res.redirect('/admin');
+  if(user.role==='courier')return res.redirect('/courier');
   if(user.role==='patient'){
    const stats={appointments:0,orders:0,requests:0};
    const [[a]]=await db.execute('SELECT COUNT(*) AS total FROM appointments WHERE patient_id=?',[user.id]);

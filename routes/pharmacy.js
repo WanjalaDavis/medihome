@@ -4,6 +4,9 @@ const fs=require('fs');
 const {body,validationResult}=require('express-validator');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
+const crypto=require('crypto');
+const bcrypt=require('bcryptjs');
+const {encrypt}=require('../services/delivery-code');
 router.use(requireAuth,requireRole('pharmacy'));
 const prescriptionRoot=path.join(__dirname,'..','storage','prescriptions');
 
@@ -65,9 +68,39 @@ router.get('/orders',async(req,res,next)=>{
     FROM medicine_orders o JOIN users u ON u.id=o.patient_id
     JOIN medicine_order_items i ON i.order_id=o.id
     WHERE o.pharmacy_id=? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 100`,[req.pharmacy.id]);
+  const [deliveries]=await db.execute("SELECT d.id,d.order_id,d.status,d.courier_user_id,u.full_name AS courier_name,u.email AS courier_email FROM medicine_deliveries d JOIN users u ON u.id=d.courier_user_id WHERE d.order_id IN (SELECT id FROM medicine_orders WHERE pharmacy_id=?)",[req.pharmacy.id]);
+  const deliveryMap=new Map(deliveries.map(d=>[Number(d.order_id),d]));for(const order of orders)order.delivery=deliveryMap.get(Number(order.id))||null;
   res.render('pharmacy/orders',{title:'Customer orders',orders,pharmacy:req.pharmacy});
  }catch(err){next(err);}
 });
+
+router.post('/orders/:id/assign-courier',[
+ body('courier_email').trim().isEmail()
+],async(req,res)=>{
+ const id=req.params.id;const errors=validationResult(req);
+ if(!/^\d+$/.test(id)||!errors.isEmpty()){req.flash('error','Enter a valid courier email.');return res.redirect('/pharmacy/orders');}
+ let conn;try{
+  conn=await db.getConnection();await conn.beginTransaction();
+  const [orders]=await conn.execute("SELECT id,status,payment_status,delivery_address FROM medicine_orders WHERE id=? AND pharmacy_id=? FOR UPDATE",[id,req.pharmacy.id]);
+  if(!orders.length||orders[0].status!=='processing'||orders[0].payment_status!=='paid')throw new Error('Only paid orders being prepared can be assigned to a courier.');
+  const [couriers]=await conn.execute("SELECT id,full_name FROM users WHERE email=? AND role='courier' AND account_status='active' LIMIT 1",[req.body.courier_email.trim().toLowerCase()]);
+  if(!couriers.length)throw new Error('No active courier account was found for that email.');
+  const [existing]=await conn.execute("SELECT id,status FROM medicine_deliveries WHERE order_id=? FOR UPDATE",[id]);
+  if(existing.length&&existing[0].status!=='cancelled')throw new Error('A courier has already been assigned to this order.');
+  const pin=String(crypto.randomInt(100000,1000000));const hash=await bcrypt.hash(pin,10),encrypted=encrypt(pin);
+  if(existing.length){
+   await conn.execute("UPDATE medicine_deliveries SET courier_user_id=?,assigned_by=?,status='assigned',delivery_address=?,delivery_code_hash=?,delivery_code_enc=?,picked_up_at=NULL,delivered_at=NULL WHERE id=?",[couriers[0].id,req.session.user.id,orders[0].delivery_address,hash,encrypted,existing[0].id]);
+  }else{
+   await conn.execute("INSERT INTO medicine_deliveries(order_id,courier_user_id,assigned_by,status,delivery_address,delivery_code_hash,delivery_code_enc) VALUES(?,?,?,'assigned',?,?,?)",[id,couriers[0].id,req.session.user.id,orders[0].delivery_address,hash,encrypted]);
+  }
+  await conn.execute("INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)",[id,'assigned','Courier assigned',couriers[0].full_name+' has been assigned to deliver your order.',req.session.user.id]);
+  await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'courier_assigned','medicine_order',id,req.ip]);
+  await conn.commit();req.flash('success','Courier assigned. Your patient delivery PIN is available in the patient order page.');
+ }catch(e){if(conn)await conn.rollback();req.flash('error',e.message||'Could not assign courier.');}
+ finally{if(conn)conn.release();}
+ res.redirect('/pharmacy/orders');
+});
+
 router.get('/orders/:id/prescription',async(req,res,next)=>{
  if(!/^\d+$/.test(req.params.id))return res.sendStatus(404);
  try{
@@ -110,6 +143,7 @@ router.post('/orders/:id/prescription-review',[
   }else{
    await conn.execute("UPDATE medicine_orders SET prescription_status='approved',prescription_reviewed_by=?,prescription_reviewed_at=NOW(),prescription_review_note=? WHERE id=?",[req.session.user.id,note,id]);
   }
+  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[id,decision==='approve'?'pending':'cancelled',decision==='approve'?'Prescription approved':'Prescription rejected',note||(decision==='approve'?'The pharmacy approved your prescription.':'The pharmacy rejected your prescription and cancelled the order.'),req.session.user.id]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
    [req.session.user.id,decision==='approve'?'prescription_approved':'prescription_rejected','medicine_order',id,req.ip]);
   await conn.commit();
@@ -120,7 +154,7 @@ router.post('/orders/:id/prescription-review',[
 });
 router.post('/orders/:id/status',async(req,res,next)=>{
  const id=req.params.id,decision=req.body.decision;
- const allowed=['confirm','cancel','processing','dispatched','completed'];
+ const allowed=['confirm','cancel','processing'];
  if(!/^\d+$/.test(id)||!allowed.includes(decision)){req.flash('error','Invalid order action.');return res.redirect('/pharmacy/orders');}
  let conn;
  try{
@@ -143,14 +177,10 @@ router.post('/orders/:id/status',async(req,res,next)=>{
   }else if(decision==='processing'){
    if(order.status!=='confirmed'||order.payment_status!=='paid')throw new Error('Only confirmed and fully paid orders can enter preparation.');
    nextStatus='processing';action='medicine_order_processing';
-  }else if(decision==='dispatched'){
-   if(order.status!=='processing'||order.payment_status!=='paid')throw new Error('Only paid orders being prepared can be dispatched.');
-   nextStatus='dispatched';action='medicine_order_dispatched';
-  }else if(decision==='completed'){
-   if(order.status!=='dispatched'||order.payment_status!=='paid')throw new Error('Only paid, dispatched orders can be completed.');
-   nextStatus='completed';action='medicine_order_completed';
   }
   await conn.execute('UPDATE medicine_orders SET status=? WHERE id=?',[nextStatus,id]);
+  const eventText=({confirmed:['Order confirmed','The pharmacy accepted your order. You can now complete payment.'],cancelled:['Order cancelled','The pharmacy cancelled the order and released its reserved stock.'],processing:['Preparation started','The pharmacy has started preparing your order.'],dispatched:['Order dispatched','The pharmacy has marked your order as dispatched.'],completed:['Order completed','The pharmacy marked this order as completed.']})[nextStatus];
+  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[id,nextStatus,eventText[0],eventText[1],req.session.user.id]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,action,'medicine_order',id,req.ip]);
   await conn.commit();
   req.flash('success',({confirmed:'Order confirmed. The patient can now pay by M-Pesa.',cancelled:'Order cancelled and reserved stock returned to inventory.',processing:'Order preparation started.',dispatched:'Order marked as dispatched.',completed:'Order marked as completed.'})[nextStatus]);

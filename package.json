@@ -17,7 +17,12 @@
     "test:prescriptions": "node scripts/test-prescription-workflow.js",
     "migrate:payments": "node scripts/migrate-payments.js",
     "test:mpesa": "node scripts/test-mpesa-utils.js",
-    "test:payments": "node scripts/test-payment-workflow.js"
+    "test:payments": "node scripts/test-payment-workflow.js",
+    "migrate:tracking": "node scripts/migrate-order-tracking.js",
+    "test:tracking": "node scripts/test-order-tracking.js",
+    "migrate:delivery": "node scripts/migrate-live-delivery.js",
+    "create-courier": "node scripts/create-courier.js",
+    "test:delivery": "node scripts/test-live-delivery.js"
   },
   "engines": {
     "node": ">=20"

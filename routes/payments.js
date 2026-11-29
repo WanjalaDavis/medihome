@@ -23,6 +23,7 @@ router.post('/mpesa/callback/:token',async(req,res)=>{
   if(resultCode!==0){
    await conn.execute("UPDATE mpesa_payments SET status='failed',result_code=?,result_description=?,callback_received_at=NOW() WHERE id=?",[resultCode,description,payment.id]);
    await conn.execute("UPDATE medicine_orders SET payment_status='failed' WHERE id=? AND payment_status='pending'",[payment.order_id]);
+   await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,NULL)',[payment.order_id,'payment_failed','M-Pesa payment not completed','The payment was not completed. You can retry if the order remains eligible.']);
    await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(NULL,?,?,?)',['mpesa_payment_failed','medicine_order',payment.order_id]);
    await conn.commit();return callbackAck(res);
   }
@@ -31,6 +32,7 @@ router.post('/mpesa/callback/:token',async(req,res)=>{
   if(!receipt||!Number.isFinite(amount)||amount!==Number(payment.amount)||!phone||phone!==expectedPhone){
    await conn.execute("UPDATE mpesa_payments SET status='review',result_code=0,result_description=?,callback_received_at=NOW() WHERE id=?",[('Payment callback details require manual reconciliation: '+description).slice(0,500),payment.id]);
    await conn.execute("UPDATE medicine_orders SET payment_status='review' WHERE id=?",[payment.order_id]);
+   await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,NULL)',[payment.order_id,'payment_review','Payment needs review','The payment details need manual reconciliation. Please do not pay again until support resolves it.']);
    await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(NULL,?,?,?)',['mpesa_payment_requires_review','medicine_order',payment.order_id]);
    await conn.commit();return callbackAck(res);
   }
@@ -38,6 +40,7 @@ router.post('/mpesa/callback/:token',async(req,res)=>{
   if(duplicate.length){
    await conn.execute("UPDATE mpesa_payments SET status='review',result_code=0,result_description='Duplicate M-Pesa receipt requires reconciliation.',callback_received_at=NOW() WHERE id=?",[payment.id]);
    await conn.execute("UPDATE medicine_orders SET payment_status='review' WHERE id=?",[payment.order_id]);
+   await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,NULL)',[payment.order_id,'payment_review','Payment needs review','A duplicate M-Pesa receipt was received and requires manual reconciliation.']);
    await conn.commit();return callbackAck(res);
   }
   const [orders]=await conn.execute('SELECT id,status FROM medicine_orders WHERE id=? FOR UPDATE',[payment.order_id]);
@@ -48,6 +51,7 @@ router.post('/mpesa/callback/:token',async(req,res)=>{
   }
   await conn.execute("UPDATE mpesa_payments SET status='paid',mpesa_receipt_number=?,paid_amount=?,payer_phone=?,result_code=0,result_description=?,transaction_date=?,callback_received_at=NOW() WHERE id=?",[receipt,amount,phone,description,meta.TransactionDate?String(meta.TransactionDate):null,payment.id]);
   await conn.execute("UPDATE medicine_orders SET payment_status='paid' WHERE id=?",[payment.order_id]);
+  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,NULL)',[payment.order_id,'payment_paid','M-Pesa payment confirmed','Safaricom confirmed the payment. Your order is ready for pharmacy preparation.']);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(NULL,?,?,?)',['mpesa_payment_confirmed','medicine_order',payment.order_id]);
   await conn.commit();return callbackAck(res);
  }catch(err){if(conn)await conn.rollback();console.error('M-Pesa callback processing failed:',err.message);return callbackAck(res);}
