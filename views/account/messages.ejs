@@ -11,7 +11,7 @@
     <button class="mh-thread" type="button" data-contact-id="<%= t.id %>" data-contact-name="<%= t.full_name %>" data-contact-role="<%= t.role %>"><span class="mh-avatar"><%= t.full_name.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><span class="mh-thread-main"><span class="mh-thread-top"><b><%= t.full_name %></b><time><%= new Date(t.created_at).toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'}) %></time></span><span class="mh-thread-bottom"><small><%= t.role==='professional'?(t.profession||'Verified professional'):'Patient' %></small><span><%= t.message_type==='image'?'📷 Photo':t.message_type==='audio'?'🎤 Voice note':t.message_type==='document'?'📎 Document':t.body %></span></span></span></button>
    <% }) %>
   </div>
-  <footer class="mh-chat-sidebar-footer"><a href="/dashboard"><i class="bi bi-arrow-left"></i> Back to dashboard</a><span>End-to-end privacy principles · MediHome</span></footer>
+  <footer class="mh-chat-sidebar-footer"><a href="/dashboard"><i class="bi bi-arrow-left"></i> Back to dashboard</a><span>Private, access-controlled chats · MediHome</span></footer>
  </aside>
  <main class="mh-chat-main" id="mhChatMain">
   <section class="mh-chat-welcome" id="mhChatWelcome"><div class="mh-welcome-art"><i class="bi bi-chat-heart-fill"></i><span><i class="bi bi-shield-check"></i></span></div><h2>Care conversations, connected.</h2><p>Choose a conversation or search for a verified medical professional or patient to begin.</p><div class="mh-welcome-points"><span><i class="bi bi-lock"></i> Private conversations</span><span><i class="bi bi-paperclip"></i> Secure file sharing</span><span><i class="bi bi-camera-video"></i> Video consultations</span></div></section>
