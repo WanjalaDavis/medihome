@@ -38,9 +38,9 @@ function validSignature(file){
 }
 router.get('/',requireAuth,async(req,res,next)=>{try{
  const role=req.session.user.role;if(!roles.includes(role)||(role!=='patient'&&!await providerActive(req.session.user.id,role)))return res.status(403).render('error',{title:'Messaging unavailable',message:'Messaging is available to patients and approved healthcare providers.'});
- const [threads]=await db.execute(`SELECT u.id,u.full_name,u.role,pp.profession,pp.specialization,m.body,m.message_type,m.created_at,m.sender_id,m.attachment_name
+ const [threads]=await db.execute(`SELECT u.id,u.full_name,COALESCE(ph.name,ins.name,u.full_name) AS chat_name,u.role,pp.profession,pp.specialization,m.body,m.message_type,m.created_at,m.sender_id,m.attachment_name
  FROM users u JOIN messages m ON m.id=(SELECT mm.id FROM messages mm WHERE (mm.sender_id=u.id AND mm.recipient_id=?) OR (mm.sender_id=? AND mm.recipient_id=u.id) ORDER BY mm.id DESC LIMIT 1)
- LEFT JOIN professional_profiles pp ON pp.user_id=u.id
+ LEFT JOIN professional_profiles pp ON pp.user_id=u.id LEFT JOIN pharmacies ph ON ph.owner_user_id=u.id LEFT JOIN institutions ins ON ins.owner_user_id=u.id
  WHERE u.id<>? AND u.account_status='active' AND ((?='patient' AND u.role IN ('professional','pharmacy','institution')) OR (?<>'patient' AND u.role='patient'))
  ORDER BY m.created_at DESC LIMIT 100`,[req.session.user.id,req.session.user.id,req.session.user.id,role,role]);
  res.render('account/messages',{title:'Messages',threads});
@@ -50,7 +50,7 @@ router.get('/contacts',requireAuth,async(req,res,next)=>{try{
  const role=req.session.user.role;if(!roles.includes(role)||(role!=='patient'&&!await providerActive(req.session.user.id,role)))return jsonError(res,403,'Messaging is available to patients and approved healthcare providers.');
  let sql,params;
  if(role==='patient'){
- sql=`SELECT u.id,u.full_name,u.email,u.role,pp.profession,pp.specialization,ph.name AS organisation_name FROM users u
+ sql=`SELECT u.id,u.full_name,COALESCE(ph.name,ins.name,u.full_name) AS display_name,u.email,u.role,pp.profession,pp.specialization,COALESCE(ph.name,ins.name) AS organisation_name FROM users u
  LEFT JOIN professional_profiles pp ON pp.user_id=u.id LEFT JOIN pharmacies ph ON ph.owner_user_id=u.id LEFT JOIN institutions ins ON ins.owner_user_id=u.id
  WHERE u.account_status='active' AND ((u.role='professional' AND pp.verification_status='verified') OR (u.role='pharmacy' AND ph.approval_status='approved') OR (u.role='institution' AND ins.approval_status='approved'))
  AND (u.full_name LIKE ? OR u.email LIKE ? OR pp.profession LIKE ? OR pp.specialization LIKE ? OR ph.name LIKE ? OR ins.name LIKE ?)
