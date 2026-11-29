@@ -57,8 +57,9 @@ router.get('/provider/:patientId',requireRole('professional'),async(req,res,next
   const [records]=await db.execute("SELECT r.id,r.record_type,r.title,r.diagnosis,r.clinical_notes,r.treatment_plan,r.follow_up_at,r.created_at,r.consent_recorded_at,u.full_name AS author_name FROM medical_records r JOIN users u ON u.id=r.author_user_id WHERE r.patient_id=? ORDER BY r.created_at DESC LIMIT 100",[req.params.patientId]);
   const [labs]=await db.execute('SELECT id,test_name,clinical_indication,status,result_summary,created_at,reviewed_at FROM lab_requests WHERE patient_id=? AND requested_by=? ORDER BY created_at DESC LIMIT 100',[req.params.patientId,req.session.user.id]);
   const [documents]=await db.execute('SELECT id,category,title,original_name,mime_type,file_size,created_at FROM medical_record_documents WHERE patient_id=? ORDER BY created_at DESC LIMIT 100',[req.params.patientId]);
+  const [prescriptions]=await db.execute('SELECT id,status,diagnosis,created_at,expires_at FROM clinical_prescriptions WHERE patient_id=? AND provider_user_id=? ORDER BY created_at DESC LIMIT 30',[req.params.patientId,req.session.user.id]);
   await db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'medical_records_viewed','patient',req.params.patientId,req.ip]);
-  res.render('provider/patient-records',{title:'Patient medical records',patient,records,recordTypes:TYPES,grant,labs,documents});
+  res.render('provider/patient-records',{title:'Patient medical records',patient,records,recordTypes:TYPES,grant,labs,documents,prescriptions});
  }catch(e){next(e);}
 });
 router.post('/provider/:patientId',requireRole('professional'),

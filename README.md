@@ -143,3 +143,13 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - npm run test:home-visits — verifies profession matching, single-provider acceptance, start/completion and patient cancellation rules.
 - npm run test:tracking — checks order timeline persistence and patient-owned order lookup in a rolled-back test transaction.
 - npm audit — checks dependency advisories.
+
+
+## Clinician-issued prescriptions
+- Verified professionals can issue structured prescriptions only while the patient has active, explicit medical-record consent.
+- Each prescription stores medicine name, strength, dosage, frequency, duration, quantity, refill count and instructions. An issue event is also added to the patient's append-only medical record and audited.
+- Patients can view their prescriptions at /prescriptions/mine and send an active prescription to an approved pharmacy.
+- The approved pharmacy receives the referral in /prescriptions/pharmacy/inbox and can move it through sent → reviewed → dispensed, or reject it. Dispensing is recorded only when the pharmacy explicitly confirms it.
+- This is a prescription/referral and dispensing-record workflow; it does not automatically create a paid marketplace order, reserve inventory, validate clinical appropriateness, or integrate with a regulator or pharmacy dispensing system. Clinical review and actual supply remain the responsibility of the licensed professional/pharmacy.
+- npm run migrate:clinical-prescriptions — creates structured prescription, item and pharmacy referral tables.
+- npm run test:clinical-prescriptions — checks clinician prescription, patient consent, pharmacy referral and dispensing persistence in a rolled-back transaction.

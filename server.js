@@ -41,6 +41,7 @@ app.use('/appointments',require('./routes/appointments'));
 app.use('/provider',require('./routes/provider'));
 app.use('/records',require('./routes/records'));
 app.use('/records',require('./routes/medical-documents'));
+app.use('/prescriptions',require('./routes/clinical-prescriptions'));
 app.use('/payments',require('./routes/payments'));
 const chat=require('./routes/chat');
 app.use('/messages',chat.router);
