@@ -28,4 +28,40 @@ router.post('/appointments/:id/status',async(req,res,next)=>{
   res.redirect('/provider/appointments');
  }catch(err){next(err);}
 });
+
+router.get('/home-visits',async(req,res,next)=>{
+ try{
+  const [[profile]]=await db.execute("SELECT profession,specialization FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[req.session.user.id]);
+  if(!profile){req.flash('error','A verified professional profile is required.');return res.redirect('/dashboard');}
+  const [requests]=await db.execute(
+   "SELECT h.id,h.profession_needed,h.service_description,h.address,h.preferred_at,h.status,h.created_at,h.assigned_at,h.accepted_at,h.started_at,h.completed_at,p.full_name AS patient_name,p.phone AS patient_phone,assigned.full_name AS assigned_provider FROM home_visit_requests h JOIN users p ON p.id=h.patient_id LEFT JOIN users assigned ON assigned.id=h.provider_user_id WHERE (h.status='pending' AND h.provider_user_id IS NULL AND (LOWER(h.profession_needed)=LOWER(?) OR h.profession_needed='Other healthcare professional')) OR h.provider_user_id=? ORDER BY CASE WHEN h.provider_user_id=? THEN 0 ELSE 1 END,h.preferred_at ASC,h.created_at DESC LIMIT 100",
+   [profile.profession,req.session.user.id,req.session.user.id]);
+  res.render('provider/home-visits',{title:'Home visit requests',requests,profession:profile.profession});
+ }catch(e){next(e);}
+});
+router.post('/home-visits/:id/accept',async(req,res,next)=>{
+ try{
+  if(!/^\d+$/.test(req.params.id))return res.redirect('/provider/home-visits');
+  const [[profile]]=await db.execute("SELECT profession FROM professional_profiles WHERE user_id=? AND verification_status='verified'",[req.session.user.id]);
+  if(!profile){req.flash('error','A verified professional profile is required.');return res.redirect('/dashboard');}
+  const [result]=await db.execute("UPDATE home_visit_requests SET provider_user_id=?,status='accepted',assigned_at=NOW(),accepted_at=NOW() WHERE id=? AND status='pending' AND provider_user_id IS NULL AND (LOWER(profession_needed)=LOWER(?) OR profession_needed='Other healthcare professional')",[req.session.user.id,req.params.id,profile.profession]);
+  if(!result.affectedRows){req.flash('error','This request is no longer available or does not match your profession.');return res.redirect('/provider/home-visits');}
+  await db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'home_visit_accepted','home_visit_request',req.params.id,req.ip]);
+  req.flash('success','You have accepted the home visit request. Contact the patient to coordinate the visit.');
+  res.redirect('/provider/home-visits');
+ }catch(e){next(e);}
+});
+router.post('/home-visits/:id/status',async(req,res,next)=>{
+ const actions={start:{from:'accepted',to:'in_progress',column:'started_at'},complete:{from:'in_progress',to:'completed',column:'completed_at'}};
+ const action=actions[req.body.action];
+ if(!/^\d+$/.test(req.params.id)||!action){req.flash('error','Invalid home visit action.');return res.redirect('/provider/home-visits');}
+ try{
+  const [result]=await db.execute('UPDATE home_visit_requests SET status=?, '+action.column+'=NOW() WHERE id=? AND provider_user_id=? AND status=?',[action.to,req.params.id,req.session.user.id,action.from]);
+  if(!result.affectedRows){req.flash('error','This request has already changed or is not assigned to you.');return res.redirect('/provider/home-visits');}
+  await db.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,'home_visit_'+action.to,'home_visit_request',req.params.id,req.ip]);
+  req.flash('success',action.to==='completed'?'Home visit marked completed.':'Home visit marked in progress.');
+  res.redirect('/provider/home-visits');
+ }catch(e){next(e);}
+});
+
 module.exports=router;

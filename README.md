@@ -22,7 +22,8 @@ Integrated digital healthcare marketplace and home healthcare platform.
 12. Apply account verification and recovery schema: npm run migrate:account-security.
 13. Configure APP_BASE_URL and SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE and MAIL_FROM in .env for real email delivery. Development prints test links in the terminal when SMTP is not configured.
 14. Create the first administrator using the secure PowerShell instructions in ADMIN_SETUP.md.
-15. Start the app: npm run dev, then visit http://localhost:3000.
+15. Apply home visit dispatch schema: npm run migrate:home-visits.
+16. Start the app: npm run dev, then visit http://localhost:3000.
 
 ## Provider verification
 All public signups create patient accounts. A signed-in patient can submit a professional, pharmacy or institution application at /apply. Applications require a current PDF/JPG/PNG licence document (max 5 MB), stored in storage/applications outside the public web root. Administrators review the application and can securely open its document from the admin verification queue. Approval activates the account; rejection prevents provider access.
@@ -58,6 +59,15 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - Live GPS and delivery confirmation are prototype features; production should add courier identity checks, SMS delivery PINs, consent/privacy notices, retention controls, background tracking policy, delivery exception handling and monitoring. Automatic dispensing and external delivery-provider integration are not implemented.
 - This local-only app cannot receive Safaricom callbacks from the internet. Use a secure HTTPS tunnel or deploy the app with a stable public HTTPS URL before enabling sandbox STK Push.
 - Do not commit consumer keys, consumer secrets, passkeys, callback tokens or live credentials. Never ask a patient for their M-Pesa PIN.
+
+## Home healthcare dispatch
+- Patients submit home visit requests with the required profession, care description, preferred time and visit address.
+- Verified professionals see pending requests that match their verified profession (or requests marked for another healthcare professional).
+- A conditional database update ensures only one professional can accept a pending request.
+- The assigned professional can move a visit from accepted to in progress to completed. Patient cancellation is available only while pending or accepted.
+- Assignment and status changes are recorded in the audit log. Provider and patient workspaces show the assigned provider and contact details.
+- Dispatch currently uses profession matching and provider acceptance; automatic geospatial matching, distance/availability scoring, live visit tracking and SMS/email notifications remain future work.
+- Run npm run migrate:home-visits after updating an existing database and npm run test:home-visits to test acceptance races and visit state transitions.
 
 ## Appointment booking
 - Patients can search MediHome-verified professionals at /appointments and request future appointments.
@@ -111,5 +121,7 @@ Regulatory verification is currently a manual administrative process. Regulator 
 - npm run test:chat — verifies patient-to-verified-professional access and blocks patient-to-patient, pharmacy and unverified-professional chats.
 - npm run migrate:account-security — creates one-time verification/reset token storage and grandfathers existing accounts as verified.
 - npm run test:account-security — verifies token expiry, purpose binding, one-time use and session invalidation.
+- npm run migrate:home-visits — adds provider assignment and visit lifecycle timestamps.
+- npm run test:home-visits — verifies profession matching, single-provider acceptance, start/completion and patient cancellation rules.
 - npm run test:tracking — checks order timeline persistence and patient-owned order lookup in a rolled-back test transaction.
 - npm audit — checks dependency advisories.

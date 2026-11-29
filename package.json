@@ -27,6 +27,8 @@
     "migrate:chat": "node scripts/migrate-chat.js",
     "migrate:account-security": "node scripts/migrate-account-security.js",
     "test:account-security": "node scripts/test-account-security.js",
+    "migrate:home-visits": "node scripts/migrate-home-visits.js",
+    "test:home-visits": "node scripts/test-home-visits.js",
     "test:chat": "node scripts/test-chat-policy.js"
   },
   "engines": {
