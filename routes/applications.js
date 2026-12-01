@@ -131,14 +131,16 @@ router.post('/', requireAuth, upload.single('licence_document'), verifyCsrfToken
     try {
       await conn.beginTransaction();
       const role = kind;
-      await conn.execute("UPDATE users SET role=?, account_status='pending' WHERE id=? AND role='patient'", [role, req.session.user.id]);
+      if(kind==='professional')await conn.execute("UPDATE users SET role='professional',account_status='active' WHERE id=? AND role IN ('patient','professional')",[req.session.user.id]);
+      else await conn.execute("UPDATE users SET role=?,account_status='pending' WHERE id=? AND role='patient'",[role,req.session.user.id]);
       const [result] = await conn.execute(
         'INSERT INTO provider_applications (user_id,kind,organisation_name,profession,regulator,registration_number,licence_number,specialization,institution_type,address,document_path,document_original_name,status,consent_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())',
         [req.session.user.id,kind,name || null,profession || null,regulator || null,registration_number,licenceNumber,req.body.specialization || null,kind === 'institution' ? institutionType : null,address,path.basename(savedFile),path.basename(req.file.originalname),'pending']
       );
       if (kind === 'professional') {
-        await conn.execute('INSERT INTO professional_profiles (user_id,profession,registration_number,regulator,specialization,licence_document,verification_status) VALUES (?,?,?,?,?,?,?)',
+        await conn.execute("INSERT INTO professional_profiles (user_id,profession,registration_number,regulator,specialization,licence_document,verification_status) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE profession=VALUES(profession),registration_number=VALUES(registration_number),regulator=VALUES(regulator),specialization=VALUES(specialization),licence_document=VALUES(licence_document),verification_status='pending',verified_at=NULL",
           [req.session.user.id,profession,registration_number,regulator,req.body.specialization || null,path.basename(savedFile),'pending']);
+        await conn.execute("INSERT IGNORE INTO professional_preferences(user_id,available_days,service_catalog) VALUES(?,JSON_ARRAY('Monday','Tuesday','Wednesday','Thursday','Friday'),JSON_ARRAY())",[req.session.user.id]);
       } else if (kind === 'pharmacy') {
         await conn.execute('INSERT INTO pharmacies (owner_user_id,name,licence_number,address,approval_status,licence_document) VALUES (?,?,?,?,?,?)',
           [req.session.user.id,name,licenceNumber,address,'pending',path.basename(savedFile)]);
@@ -150,8 +152,9 @@ router.post('/', requireAuth, upload.single('licence_document'), verifyCsrfToken
         [req.session.user.id,'application_submitted',kind,result.insertId,req.ip]);
       await conn.commit();
       req.session.user.role = role;
-      req.flash('success', 'Your application has been submitted. Your account will remain pending until the MediHome team completes its checks.');
-      res.redirect('/apply');
+      if(kind==='professional')req.session.user.activeRole='patient';
+      req.flash('success',kind==='professional'?'Your professional application has been submitted. Your patient account remains active while MediHome verifies your credentials. Once approved, you can switch between Patient and Professional workspaces.':'Your organisational application has been submitted. The organisation workspace will be available after approval.');
+      res.redirect(kind==='professional'?'/dashboard':'/apply');
     } catch (err) {
       await conn.rollback();
       throw err;

@@ -1,0 +1,29 @@
+<%
+const providerActive = typeof activeNav !== 'undefined' ? activeNav : 'overview';
+%>
+<aside class="provider-sidebar" id="providerSidebar">
+ <a class="brand" href="/"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a>
+ <span class="provider-side-label">PROVIDER WORKSPACE</span>
+ <a class="provider-side-link <%= providerActive==='overview'?'active':'' %>" href="/dashboard"><i class="bi bi-grid-1x2"></i> Overview</a>
+ <a class="provider-side-link <%= providerActive==='appointments'?'active':'' %>" href="/provider/appointments"><i class="bi bi-calendar2-week"></i> Appointments</a>
+ <a class="provider-side-link <%= providerActive==='home-visits'?'active':'' %>" href="/provider/home-visits"><i class="bi bi-house-heart"></i> Home visit requests</a>
+ <a class="provider-side-link <%= providerActive==='patient-records'?'active':'' %>" href="/records/provider"><i class="bi bi-file-medical"></i> Patient records</a>
+ <a class="provider-side-link <%= providerActive==='settings'?'active':'' %>" href="/provider/settings"><i class="bi bi-sliders"></i> Availability & services</a>
+ <a class="provider-side-link <%= providerActive==='subscription'?'active':'' %>" href="/provider/subscription"><i class="bi bi-gem"></i> Subscription</a>
+ <a class="provider-side-link <%= providerActive==='messages'?'active':'' %>" href="/messages"><i class="bi bi-chat"></i> Messages</a>
+ <a class="provider-side-link <%= providerActive==='profile'?'active':'' %>" href="/profile"><i class="bi bi-person"></i> My profile</a>
+ <a class="provider-side-link <%= providerActive==='account-settings'?'active':'' %>" href="/settings"><i class="bi bi-gear"></i> Account settings</a>
+ <span class="provider-side-label mt-4">MY PATIENT ACCOUNT</span>
+ <a class="provider-side-link" href="/medical-records"><i class="bi bi-clipboard2-pulse"></i> My medical records</a>
+ <a class="provider-side-link" href="/appointments/mine"><i class="bi bi-calendar2-week"></i> My appointments</a>
+ <a class="provider-side-link" href="/home-visits"><i class="bi bi-house-heart"></i> My home visits</a>
+ <a class="provider-side-link" href="/marketplace"><i class="bi bi-capsule"></i> Medicine marketplace</a>
+ <a class="provider-side-link" href="/marketplace/orders"><i class="bi bi-bag-check"></i> My medicine orders</a>
+ <a class="provider-side-link" href="/prescriptions/mine"><i class="bi bi-file-medical"></i> My prescriptions</a>
+ <a class="provider-side-link" href="/medications"><i class="bi bi-alarm"></i> My medications</a>
+ <div class="provider-sidebar-bottom">
+  <div class="provider-verified"><i class="bi bi-patch-check-fill"></i><b>Verified provider</b><small>Your application has been approved by the MediHome team.</small></div>
+  <div class="provider-user"><span class="user-avatar"><%= (currentUser.name||'U').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><span><b><%= currentUser.name %></b><small>Professional workspace</small></span><form action="/logout" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="icon-button" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div>
+ </div>
+</aside>
+<% if(currentUser.role==='professional'&&currentUser.professionalVerified){ %><form method="POST" action="/account/switch" class="patient-workspace-switch"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="mode" value="patient"><button class="workspace-switcher-btn"><i class="bi bi-arrow-left-right"></i><span>Patient workspace</span></button></form><% } %>

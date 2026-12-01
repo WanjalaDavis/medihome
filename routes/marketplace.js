@@ -65,26 +65,60 @@ router.get('/',async(req,res,next)=>{
 
 router.get('/orders',requireRole('patient'),async(req,res,next)=>{
  try{
+  const view=req.query.view==='cancelled'?'cancelled':'active';
+  const page=Math.max(1,Math.min(100000,Number.parseInt(req.query.page,10)||1));
+  const pageSize=20,offset=(page-1)*pageSize;
+  const [[counts]]=await db.execute("SELECT SUM(status<>'cancelled') AS active_count,SUM(status='cancelled') AS cancelled_count FROM medicine_orders WHERE patient_id=?",[req.session.user.id]);
+  const total=Number(view==='cancelled'?counts.cancelled_count:counts.active_count)||0;
+  const pages=Math.max(1,Math.ceil(total/pageSize));
+  const currentPage=Math.min(page,pages),currentOffset=(currentPage-1)*pageSize;
+  const statusClause=view==='cancelled'?"o.status='cancelled'":"o.status<>'cancelled'";
   const [orders]=await db.execute(
-   `SELECT o.id,o.total_amount,o.status,o.payment_status,o.delivery_address,o.created_at,o.prescription_status,o.prescription_review_note,
+   `SELECT o.id,o.total_amount,o.status,o.payment_status,o.delivery_address,o.created_at,o.prescription_status,o.prescription_review_note,o.cancellation_reason,o.cancelled_by,o.cancelled_at,canceller.full_name AS cancelled_by_name,
     ph.name AS pharmacy_name,GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items
     FROM medicine_orders o JOIN pharmacies ph ON ph.id=o.pharmacy_id
+    LEFT JOIN users canceller ON canceller.id=o.cancelled_by
     JOIN medicine_order_items i ON i.order_id=o.id
-    WHERE o.patient_id=? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 50`,[req.session.user.id]);
+    WHERE o.patient_id=? AND ${statusClause} GROUP BY o.id ORDER BY o.created_at DESC LIMIT ? OFFSET ?`,[req.session.user.id,pageSize,currentOffset]);
   if(orders.length){
    const ids=orders.map(o=>o.id), marks=ids.map(()=>'?').join(',');
    const [events]=await db.execute('SELECT order_id,status,title,description,created_at FROM medicine_order_events WHERE order_id IN ('+marks+') ORDER BY created_at ASC,id ASC',ids);
    const byOrder=new Map();for(const event of events){if(!byOrder.has(event.order_id))byOrder.set(event.order_id,[]);byOrder.get(event.order_id).push(event);}
    for(const order of orders)order.timeline=byOrder.get(order.id)||[];
-  }
-  if(orders.length){
-   const ids=orders.map(o=>o.id),marks=ids.map(()=>'?').join(',');
    const [deliveries]=await db.execute("SELECT d.order_id,d.status,d.delivery_address,d.delivery_code_enc,u.full_name AS courier_name,u.phone AS courier_phone FROM medicine_deliveries d JOIN users u ON u.id=d.courier_user_id WHERE d.order_id IN ("+marks+")",ids);
    const byId=new Map(deliveries.map(d=>[Number(d.order_id),d]));
    for(const order of orders){order.delivery=byId.get(Number(order.id))||null;if(order.delivery){try{order.delivery.patientCode=decrypt(order.delivery.delivery_code_enc);}catch{order.delivery.patientCode=null;}}}
   }
-  res.render('marketplace/orders',{title:'My medicine orders',orders});
+  res.render('marketplace/orders',{title:view==='cancelled'?'Cancelled medicine orders':'My medicine orders',orders,view,counts:counts||{active_count:0,cancelled_count:0},page:currentPage,pages,total});
  }catch(err){next(err);}
+});
+
+router.post('/orders/:id/cancel',requireRole('patient'),[
+ body('reason').optional({checkFalsy:true}).trim().isLength({min:3,max:500})
+],async(req,res)=>{
+ const id=req.params.id;
+ if(!/^\d+$/.test(id)||!validationResult(req).isEmpty()){req.flash('error','Enter a valid cancellation reason.');return res.redirect('/marketplace/orders');}
+ let conn;
+ try{
+  conn=await db.getConnection();await conn.beginTransaction();
+  const [rows]=await conn.execute('SELECT id,patient_id,pharmacy_id,status,payment_status FROM medicine_orders WHERE id=? AND patient_id=? FOR UPDATE',[id,req.session.user.id]);
+  if(!rows.length)throw new Error('Order not found.');
+  const order=rows[0];
+  if(!['pending','confirmed'].includes(order.status))throw new Error('This order can no longer be cancelled from the patient account.');
+  if(['paid','pending','review'].includes(order.payment_status))throw new Error('Payment is paid, pending or under review. Cancellation is locked to protect your payment. Contact MediHome support for assistance.');
+  const [activePayments]=await conn.execute("SELECT id FROM mpesa_payments WHERE order_id=? AND status IN ('initiating','pending','review','paid') FOR UPDATE",[id]);
+  if(activePayments.length)throw new Error('A payment attempt is active or needs reconciliation. This order cannot be cancelled yet.');
+  const [items]=await conn.execute('SELECT product_id,quantity FROM medicine_order_items WHERE order_id=?',[id]);
+  for(const item of items)await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity+? WHERE id=? AND pharmacy_id=?',[item.quantity,item.product_id,order.pharmacy_id]);
+  const reason=String(req.body.reason||'Cancelled by patient before payment.').trim().slice(0,500);
+  await conn.execute("UPDATE medicine_orders SET status='cancelled',cancellation_reason=?,cancelled_by=?,cancelled_at=NOW() WHERE id=?",[reason,req.session.user.id,id]);
+  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[id,'cancelled','Order cancelled by patient',reason,req.session.user.id]);
+  await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,'medicine_order_cancelled_by_patient','medicine_order',id,req.ip]);
+  await conn.commit();
+  req.flash('success','Order cancelled. Reserved stock has been returned. The pharmacy can see the cancellation in its order history.');
+ }catch(err){if(conn)await conn.rollback();req.flash('error',err.message||'Unable to cancel this order.');}
+ finally{if(conn)conn.release();}
+ res.redirect('/marketplace/orders');
 });
 
 router.post('/orders',requireRole('patient'),[

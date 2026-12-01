@@ -176,7 +176,8 @@ router.post('/verification/:kind/:id',guard('verification.manage'),[
   if(kind==='professional')await conn.execute('UPDATE professional_profiles SET verification_status=?,verified_at=? WHERE user_id=?',[decision==='approve'?'verified':'rejected',decision==='approve'?new Date():null,userId]);
   if(kind==='pharmacy')await conn.execute('UPDATE pharmacies SET approval_status=? WHERE owner_user_id=?',[newStatus,userId]);
   if(kind==='institution')await conn.execute('UPDATE institutions SET approval_status=? WHERE owner_user_id=?',[newStatus,userId]);
-  await conn.execute('UPDATE users SET account_status=? WHERE id=?',[decision==='approve'?'active':'rejected',userId]);
+  if(kind==='professional'&&decision==='reject')await conn.execute("UPDATE users SET role='patient',account_status='active' WHERE id=?",[userId]);
+  else await conn.execute('UPDATE users SET account_status=? WHERE id=?',[decision==='approve'?'active':'rejected',userId]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,kind+'_'+decision,kind,id,req.ip]);
   await conn.commit();req.flash('success','Application '+newStatus+'.');
  }catch(e){await conn.rollback();req.flash('error',e.message||'Unable to review application.');}
@@ -237,4 +238,37 @@ router.post('/settings',guard('settings.manage'),[
  }catch(e){req.flash('error','Unable to save platform settings.');}
  res.redirect('/admin/settings');
 });
+
+router.get('/subscriptions',guard('finance.read'),async(req,res,next)=>{
+ try{
+  const [plans]=await db.execute("SELECT id,code,name,description,monthly_price,currency,is_active FROM professional_plans ORDER BY FIELD(code,'basic','advanced','premium')");
+  const [requests]=await db.execute("SELECT r.id,r.status,r.created_at,u.full_name,u.email,cp.name AS current_plan,rp.name AS requested_plan,rp.monthly_price FROM professional_upgrade_requests r JOIN users u ON u.id=r.user_id JOIN professional_plans cp ON cp.id=r.current_plan_id JOIN professional_plans rp ON rp.id=r.requested_plan_id ORDER BY FIELD(r.status,'pending','contacted','approved','rejected'),r.created_at DESC LIMIT 200");
+  page(res,'Professional subscriptions','subscriptions',{plans,requests,canConfigure:has(req,'settings.manage'),adminAccess:req.adminAccess});
+ }catch(e){next(e);}
+});
+router.post('/subscriptions/plans/:id/price',guard('settings.manage'),[
+ body('monthly_price').isFloat({min:1,max:1000000})
+],async(req,res)=>{
+ if(!/^\d+$/.test(req.params.id)||!validationResult(req).isEmpty()){req.flash('error','Enter a valid monthly price in KES.');return res.redirect('/admin/subscriptions');}
+ try{
+  const [result]=await db.execute("UPDATE professional_plans SET monthly_price=? WHERE id=? AND code IN ('advanced','premium')",[Number(req.body.monthly_price),req.params.id]);
+  if(!result.affectedRows)throw new Error('Plan not found or its price cannot be changed here.');
+  await db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'professional_plan_price_updated','professional_plan',req.params.id,req.ip]);
+  req.flash('success','Monthly plan price saved. This does not activate any subscription.');
+ }catch(e){req.flash('error',e.message||'Unable to update plan price.');}
+ res.redirect('/admin/subscriptions');
+});
+router.post('/subscriptions/requests/:id/status',guard('finance.read'),[
+ body('status').isIn(['contacted','rejected'])
+],async(req,res)=>{
+ if(!/^\d+$/.test(req.params.id)||!validationResult(req).isEmpty()){req.flash('error','Invalid subscription request action.');return res.redirect('/admin/subscriptions');}
+ try{
+  const [result]=await db.execute("UPDATE professional_upgrade_requests SET status=? WHERE id=? AND status IN ('pending','contacted')",[req.body.status,req.params.id]);
+  if(!result.affectedRows)throw new Error('This request is no longer awaiting action.');
+  await db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'professional_upgrade_request_'+req.body.status,'professional_upgrade_request',req.params.id,req.ip]);
+  req.flash('success',req.body.status==='contacted'?'Request marked for follow-up.':'Upgrade request rejected.');
+ }catch(e){req.flash('error',e.message||'Unable to update upgrade request.');}
+ res.redirect('/admin/subscriptions');
+});
+
 module.exports=router;

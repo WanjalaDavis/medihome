@@ -10,8 +10,8 @@ router.get('/',async(req,res,next)=>{
   let where="u.account_status='active' AND pp.verification_status='verified'";
   if(q){where+=" AND (u.full_name LIKE ? OR pp.profession LIKE ? OR pp.specialization LIKE ?)";params.push('%'+q+'%','%'+q+'%','%'+q+'%');}
   const [providers]=await db.execute(
-   `SELECT u.id,u.full_name,pp.profession,pp.specialization,pp.regulator
-    FROM users u JOIN professional_profiles pp ON pp.user_id=u.id
+   `SELECT u.id,u.full_name,pp.profession,pp.specialization,pp.regulator,pref.county,pref.town,pref.available_days,pref.start_time,pref.end_time,pref.accepts_online
+    FROM users u JOIN professional_profiles pp ON pp.user_id=u.id LEFT JOIN professional_preferences pref ON pref.user_id=u.id
     WHERE ${where} ORDER BY u.full_name LIMIT 60`,params);
   res.render('appointments/directory',{title:'Book an appointment',providers,search:q});
  }catch(err){next(err);}
@@ -34,10 +34,21 @@ router.post('/',[
  const errors=validationResult(req);
  if(!errors.isEmpty()){req.flash('error','Choose a verified professional, a future appointment time and a brief reason.');return res.redirect('/appointments');}
  try{
+  if(Number(req.body.provider_user_id)===Number(req.session.user.id)){req.flash('error','You cannot book an appointment with your own professional account.');return res.redirect('/appointments');}
   const [providers]=await db.execute(
    "SELECT u.id FROM users u JOIN professional_profiles pp ON pp.user_id=u.id WHERE u.id=? AND u.role='professional' AND u.account_status='active' AND pp.verification_status='verified' LIMIT 1",
    [req.body.provider_user_id]);
   if(!providers.length){req.flash('error','That professional is not currently available for booking.');return res.redirect('/appointments');}
+  const [[preference]]=await db.execute('SELECT available_days,start_time,end_time FROM professional_preferences WHERE user_id=?',[req.body.provider_user_id]);
+  if(preference?.available_days){
+   const datePart=req.body.appointment_at.slice(0,10),timePart=req.body.appointment_at.slice(11,16);
+   const dayIndex=new Date(datePart+'T12:00:00Z').getUTCDay();
+   const dayName=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][dayIndex];
+   let allowedDays=preference.available_days;
+   if(typeof allowedDays==='string')allowedDays=JSON.parse(allowedDays);
+   const start=String(preference.start_time||'00:00:00').slice(0,5),end=String(preference.end_time||'23:59:59').slice(0,5);
+   if(!allowedDays.includes(dayName)||timePart<start||timePart>end){req.flash('error','That professional is not scheduled for the selected day or time. Choose another available time.');return res.redirect('/appointments');}
+  }
   const [result]=await db.execute(
    "INSERT INTO appointments(patient_id,provider_user_id,appointment_at,reason,status) SELECT ?,?,?,?,'pending' WHERE STR_TO_DATE(?, '%Y-%m-%dT%H:%i') > NOW()",
    [req.session.user.id,req.body.provider_user_id,req.body.appointment_at.replace('T',' '),req.body.reason.trim(),req.body.appointment_at]);

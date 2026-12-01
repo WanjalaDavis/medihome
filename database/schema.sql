@@ -29,6 +29,90 @@ CREATE TABLE IF NOT EXISTS professional_profiles (
   CONSTRAINT fk_prof_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS professional_preferences (
+  user_id BIGINT UNSIGNED PRIMARY KEY,
+  county VARCHAR(100) NULL,
+  town VARCHAR(120) NULL,
+  service_radius_km SMALLINT UNSIGNED NOT NULL DEFAULT 15,
+  accepts_home_visits TINYINT(1) NOT NULL DEFAULT 1,
+  accepts_online TINYINT(1) NOT NULL DEFAULT 0,
+  available_days JSON NULL,
+  start_time TIME NULL,
+  end_time TIME NULL,
+  service_catalog JSON NULL,
+  home_visit_fee DECIMAL(10,2) NULL,
+  consultation_fee DECIMAL(10,2) NULL,
+  languages VARCHAR(255) NULL,
+  professional_bio TEXT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_prof_preferences_user FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS professional_plans (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(30) NOT NULL UNIQUE,
+  name VARCHAR(80) NOT NULL,
+  description VARCHAR(500) NOT NULL,
+  monthly_price DECIMAL(10,2) NULL,
+  currency CHAR(3) NOT NULL DEFAULT 'KES',
+  features JSON NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS professional_subscriptions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  plan_id BIGINT UNSIGNED NOT NULL,
+  status ENUM('active','pending','cancelled','expired') NOT NULL DEFAULT 'active',
+  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ends_at DATETIME NULL,
+  auto_renew TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (plan_id) REFERENCES professional_plans(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS professional_upgrade_requests (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  current_plan_id BIGINT UNSIGNED NOT NULL,
+  requested_plan_id BIGINT UNSIGNED NOT NULL,
+  status ENUM('pending','contacted','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+  notes VARCHAR(500) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_prof_upgrade_status(status,created_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (current_plan_id) REFERENCES professional_plans(id),
+  FOREIGN KEY (requested_plan_id) REFERENCES professional_plans(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS mpesa_subscription_payments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  plan_id BIGINT UNSIGNED NOT NULL,
+  amount BIGINT UNSIGNED NOT NULL,
+  phone_number VARCHAR(20) NOT NULL,
+  payer_phone VARCHAR(20) NULL,
+  account_reference VARCHAR(20) NOT NULL UNIQUE,
+  merchant_request_id VARCHAR(100) NULL,
+  checkout_request_id VARCHAR(100) NULL UNIQUE,
+  mpesa_receipt_number VARCHAR(30) NULL UNIQUE,
+  status ENUM('initiating','pending','paid','failed','review') NOT NULL DEFAULT 'initiating',
+  result_code INT NULL,
+  result_description VARCHAR(500) NULL,
+  transaction_date VARCHAR(20) NULL,
+  callback_received_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_subscription_payment_user(user_id,status,created_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (plan_id) REFERENCES professional_plans(id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS institutions (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   owner_user_id BIGINT UNSIGNED NOT NULL,
@@ -106,6 +190,9 @@ CREATE TABLE IF NOT EXISTS medicine_orders (
   pharmacy_id BIGINT UNSIGNED NOT NULL,
   total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
   status ENUM('pending','confirmed','processing','dispatched','completed','cancelled') NOT NULL DEFAULT 'pending',
+  cancellation_reason VARCHAR(500) NULL,
+  cancelled_by BIGINT UNSIGNED NULL,
+  cancelled_at DATETIME NULL,
   clinical_prescription_id BIGINT UNSIGNED NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (patient_id) REFERENCES users(id),
@@ -179,6 +266,7 @@ CREATE TABLE IF NOT EXISTS messages (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   sender_id BIGINT UNSIGNED NOT NULL,
   recipient_id BIGINT UNSIGNED NOT NULL,
+  sender_context ENUM('patient','professional','pharmacy','institution') NOT NULL DEFAULT 'patient',
   subject VARCHAR(160) NOT NULL,
   body TEXT NOT NULL,
   message_type ENUM('text','image','document','audio') NOT NULL DEFAULT 'text',

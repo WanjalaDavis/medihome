@@ -35,7 +35,7 @@ router.post('/login', loginLimiter, [
     }
     req.session.regenerate(err => {
       if (err) return next(err);
-      req.session.user = { id: user.id, name: user.full_name, email: user.email, role: user.role };
+      req.session.user = { id: user.id, name: user.full_name, email: user.email, role: user.role, activeRole: user.role==='professional'?'patient':user.role };
       req.session.save(err2 => err2 ? next(err2) : res.redirect((user.account_status === 'pending' || user.account_status === 'rejected') ? '/apply' : (user.role === 'admin' ? '/admin' : '/dashboard')));
     });
   } catch (err) { next(err); }
@@ -66,7 +66,10 @@ router.post('/register', registerLimiter, [
     const [result] = await db.execute('INSERT INTO users (full_name,email,phone,password_hash,role) VALUES (?,?,?,?,?)', [fullName,email,req.body.phone.trim(),hash,'patient']);
     const accountTokens = require('../services/account-tokens');
     await accountTokens.issue({id:result.insertId,full_name:fullName,email},'verify');
-    req.flash('success', 'Your account has been created. Check your email for a verification link before signing in.');
+    const mail = require('../services/account-mail');
+    req.flash('success', mail.configured
+      ? 'Your account has been created. Check your inbox and spam folder for the verification link before signing in.'
+      : 'Your account has been created, but SMTP is not configured. In development, the verification link is printed in the server terminal. Configure SMTP in .env, then use Resend verification on this page.');
     return res.redirect('/login');
   } catch (err) { next(err); }
 });

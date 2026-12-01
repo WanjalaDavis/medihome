@@ -1,0 +1,50 @@
+<%- include('../partials/head') %>
+<div class="provider-workspace"><%- include('../partials/provider-sidebar',{activeNav:'subscription'}) %><main class="provider-main"><%- include('../partials/provider-topbar',{pageTitle:'Subscription'}) %><div class="provider-page-content">
+  <%- include('../partials/alerts') %>
+  <div class="account-heading"><span class="eyebrow">MEDIHOME PROFESSIONAL NETWORK</span><h1>Professional plans</h1><p>Choose the tools and visibility that support the way you work. Your professional verification remains separate from your subscription.</p></div>
+  <section class="account-card mb-4">
+   <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div><span class="eyebrow">CURRENT SUBSCRIPTION</span><h2 class="mb-1"><%= currentPlan.name %> plan</h2><p class="text-muted mb-0"><%= currentPlan.description %></p><% if(currentSubscription.ends_at){ %><small class="text-muted">Valid until <%= new Date(currentSubscription.ends_at).toLocaleString() %></small><% } %></div>
+    <span class="badge rounded-pill text-bg-success px-3 py-2"><%= currentSubscription.status==='active'?'Active':'Status: '+currentSubscription.status %></span>
+   </div>
+   <% if(currentPlan.code==='basic'){ %><p class="small text-muted mt-3 mb-0">You are on the free plan. Essential professional and patient-care features remain available without upgrading.</p><% } %>
+  </section>
+  <div class="row g-3">
+   <% plans.forEach((plan)=>{ const features=plan.features; const isCurrent=plan.id===currentPlan.id; %>
+    <div class="col-lg-4">
+     <article class="account-card h-100 d-flex flex-column <%= plan.code==='premium'?'border border-primary':'' %>">
+      <div class="d-flex justify-content-between align-items-center"><h2 class="mb-1"><%= plan.name %></h2><% if(isCurrent){ %><span class="badge text-bg-success">Current</span><% }else if(plan.code==='premium'){ %><span class="badge text-bg-primary">Full toolkit</span><% } %></div>
+      <p class="text-muted"><%= plan.description %></p>
+      <div class="mb-3"><% if(plan.monthly_price===null){ %><strong class="fs-3">Price to be announced</strong><% }else if(Number(plan.monthly_price)===0){ %><strong class="fs-2">Free</strong><% }else{ %><strong class="fs-2">KES <%= Number(plan.monthly_price).toLocaleString('en-KE') %></strong><span class="text-muted"> / month</span><% } %></div>
+      <ul class="small ps-3 flex-grow-1">
+       <li>Professional directory profile</li><li>Appointment and home-visit management</li><li>Patient messaging and availability settings</li>
+       <li><%= features.service_listings %> service listings</li>
+       <li><%= features.monthly_analytics?'Performance analytics (coming soon)':'Basic workspace overview' %></li>
+       <li><%= features.priority_matching?'Priority matching (coming soon)':'Standard matching' %></li>
+       <li><%= features.featured_profile?'Featured profile placement (coming soon)':'Standard profile placement' %></li>
+       <% if(features.team_accounts){ %><li>Up to <%= features.team_accounts %> team accounts (coming soon)</li><% } %>
+      </ul>
+      <% if(isCurrent){ %><button class="btn btn-outline-secondary rounded-pill" disabled>Your current plan</button>
+      <% }else if(plan.code==='basic'){ %><button class="btn btn-outline-secondary rounded-pill" disabled>Included by default</button>
+      <% }else if(plan.monthly_price===null){ %><button class="btn btn-outline-secondary rounded-pill w-100" disabled>Price not configured</button>
+      <% }else if(!mpesaEnabled){ %><button class="btn btn-outline-secondary rounded-pill w-100" disabled>M-Pesa checkout unavailable</button><small class="text-muted mt-2">Daraja credentials and callback URL must be configured by the administrator.</small>
+      <% }else{ %>
+       <form method="POST" action="/provider/subscription/checkout" class="mt-auto">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="plan_code" value="<%= plan.code %>">
+        <label class="form-label small fw-semibold" for="phone-<%= plan.code %>">M-Pesa phone number</label>
+        <input class="form-control mb-2" id="phone-<%= plan.code %>" name="phone_number" type="tel" placeholder="0712345678" required>
+        <button class="btn btn-primary rounded-pill w-100" type="submit">Pay with M-Pesa</button>
+       </form>
+      <% } %>
+     </article>
+    </div>
+   <% }) %>
+  </div>
+  <section class="account-card mt-4">
+   <h2><i class="bi bi-shield-check me-2"></i>Important: care and safety come first</h2>
+   <p class="text-muted mb-0">A subscription does not grant a licence or professional verification. Verification, patient consent, access to medical records, prescriptions and essential patient-care safeguards are never unlocked by payment. Paid plans activate only after a successful Safaricom payment callback.</p>
+  </section>
+  <% if(paymentHistory.length){ %><section class="account-card mt-4"><h2>Subscription payment history</h2><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Plan</th><th>Amount</th><th>Date</th><th>Status</th><th>M-Pesa receipt</th></tr></thead><tbody><% paymentHistory.forEach(p=>{ %><tr><td><%= p.plan_name %></td><td>KES <%= Number(p.amount).toLocaleString('en-KE') %></td><td><%= new Date(p.created_at).toLocaleString() %></td><td><span class="badge <%= p.status==='paid'?'text-bg-success':p.status==='failed'?'text-bg-danger':'text-bg-warning' %>"><%= p.status %></span></td><td><%= p.mpesa_receipt_number||'—' %></td></tr><% }) %></tbody></table></div></section><% } %>
+  <% if(requests.length){ %><section class="account-card mt-4"><h2>Upgrade requests</h2><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Plan</th><th>Requested</th><th>Status</th></tr></thead><tbody><% requests.forEach(r=>{ %><tr><td><%= r.plan_name %></td><td><%= new Date(r.created_at).toLocaleDateString() %></td><td><span class="badge text-bg-warning"><%= r.status %></span></td></tr><% }) %></tbody></table></div></section><% } %>
+</div></main></div>
+<%- include('../partials/footer') %>

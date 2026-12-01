@@ -37,3 +37,4 @@ const patientNav = [
     <div class="portal-user"><span class="user-avatar"><%= (currentUser.name||'U').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><span class="portal-user-meta"><b><%= currentUser.name %></b><small>Patient account</small></span><form action="/logout" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="icon-button" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div>
   </div>
 </aside>
+<% if(currentUser.role==='professional'&&currentUser.professionalVerified){ %><form method="POST" action="/account/switch" class="patient-workspace-switch"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="mode" value="professional"><button class="workspace-switcher-btn"><i class="bi bi-arrow-left-right"></i><span>Professional workspace</span></button></form><% } %>

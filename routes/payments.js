@@ -16,7 +16,44 @@ router.post('/mpesa/callback/:token',async(req,res)=>{
  try{
   conn=await db.getConnection();await conn.beginTransaction();
   const [payments]=await conn.execute('SELECT * FROM mpesa_payments WHERE checkout_request_id=? FOR UPDATE',[String(checkoutId)]);
-  if(!payments.length){await conn.rollback();return callbackAck(res);}
+  if(!payments.length){
+   const [subPayments]=await conn.execute('SELECT * FROM mpesa_subscription_payments WHERE checkout_request_id=? FOR UPDATE',[String(checkoutId)]);
+   if(!subPayments.length){await conn.rollback();return callbackAck(res);}
+   const payment=subPayments[0];
+   if(['paid','failed','review'].includes(payment.status)){await conn.commit();return callbackAck(res);}
+   const resultCode=Number(callback.ResultCode),description=String(callback.ResultDesc||'M-Pesa callback received').slice(0,500);
+   if(resultCode!==0){
+    await conn.execute("UPDATE mpesa_subscription_payments SET status='failed',result_code=?,result_description=?,callback_received_at=NOW() WHERE id=?",[resultCode,description,payment.id]);
+    await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)',[payment.user_id,'mpesa_subscription_payment_failed','professional_subscription_payment',payment.id]);
+    await conn.commit();return callbackAck(res);
+   }
+   const meta=mpesa.callbackItems(callback),amount=Number(meta.Amount),receipt=String(meta.MpesaReceiptNumber||'').trim().toUpperCase();
+   const phone=toPhone(meta.PhoneNumber),expectedPhone=toPhone(payment.phone_number);
+   if(!receipt||!Number.isFinite(amount)||amount!==Number(payment.amount)||!phone||phone!==expectedPhone){
+    await conn.execute("UPDATE mpesa_subscription_payments SET status='review',result_code=0,result_description=?,callback_received_at=NOW() WHERE id=?",[('Payment callback details require manual reconciliation: '+description).slice(0,500),payment.id]);
+    await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)',[payment.user_id,'mpesa_subscription_payment_requires_review','professional_subscription_payment',payment.id]);
+    await conn.commit();return callbackAck(res);
+   }
+   const [duplicateOrderReceipt]=await conn.execute('SELECT id FROM mpesa_payments WHERE mpesa_receipt_number=? LIMIT 1',[receipt]);
+   const [duplicateSubReceipt]=await conn.execute('SELECT id FROM mpesa_subscription_payments WHERE mpesa_receipt_number=? AND id<>? LIMIT 1',[receipt,payment.id]);
+   if(duplicateOrderReceipt.length||duplicateSubReceipt.length){
+    await conn.execute("UPDATE mpesa_subscription_payments SET status='review',result_code=0,result_description='Duplicate M-Pesa receipt requires reconciliation.',callback_received_at=NOW() WHERE id=?",[payment.id]);
+    await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)',[payment.user_id,'mpesa_subscription_payment_duplicate_receipt','professional_subscription_payment',payment.id]);
+    await conn.commit();return callbackAck(res);
+   }
+   const [[plan]]=await conn.execute("SELECT id,code FROM professional_plans WHERE id=? AND is_active=1 FOR UPDATE",[payment.plan_id]);
+   const [[profile]]=await conn.execute("SELECT verification_status FROM professional_profiles WHERE user_id=? FOR UPDATE",[payment.user_id]);
+   if(!plan||!profile||profile.verification_status!=='verified'){
+    await conn.execute("UPDATE mpesa_subscription_payments SET status='review',mpesa_receipt_number=?,result_code=0,result_description='Payment received but the plan or professional verification is not eligible; manual reconciliation required.',callback_received_at=NOW() WHERE id=?",[receipt,payment.id]);
+    await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)',[payment.user_id,'mpesa_subscription_payment_requires_review','professional_subscription_payment',payment.id]);
+    await conn.commit();return callbackAck(res);
+   }
+   await conn.execute("UPDATE mpesa_subscription_payments SET status='paid',mpesa_receipt_number=?,payer_phone=?,result_code=0,result_description=?,transaction_date=?,callback_received_at=NOW() WHERE id=?",[receipt,phone,description,meta.TransactionDate?String(meta.TransactionDate):null,payment.id]);
+   await conn.execute("INSERT INTO professional_subscriptions(user_id,plan_id,status,started_at,ends_at,auto_renew) VALUES(?,?,'active',NOW(),DATE_ADD(NOW(),INTERVAL 1 MONTH),0) ON DUPLICATE KEY UPDATE plan_id=VALUES(plan_id),status='active',started_at=NOW(),ends_at=DATE_ADD(NOW(),INTERVAL 1 MONTH),auto_renew=0",[payment.user_id,payment.plan_id]);
+   await conn.execute("UPDATE professional_upgrade_requests SET status='approved' WHERE user_id=? AND requested_plan_id=? AND status IN ('pending','contacted')",[payment.user_id,payment.plan_id]);
+   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)',[payment.user_id,'mpesa_subscription_payment_confirmed','professional_subscription_payment',payment.id]);
+   await conn.commit();return callbackAck(res);
+  }
   const payment=payments[0];
   if(['paid','failed','review'].includes(payment.status)){await conn.commit();return callbackAck(res);}
   const resultCode=Number(callback.ResultCode),description=String(callback.ResultDesc||'M-Pesa callback received').slice(0,500);

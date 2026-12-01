@@ -6,18 +6,22 @@ const session=require('express-session');
 const MySQLStore=require('express-mysql-session')(session);
 const helmet=require('helmet');
 const rateLimit=require('express-rate-limit');
-const flash=require('connect-flash');
+const flash=require('./middleware/flash');
 const path=require('path');
 const db=require('./config/db');
 const app=express();
 const PORT=process.env.PORT||3000;
+// MediHome is commonly run behind one local tunnel/reverse proxy. Trust only
+// the configured number of proxy hops (default: one); set TRUST_PROXY_HOPS=0
+// when exposing the app directly without a reverse proxy.
+const proxyHopsRaw=process.env.TRUST_PROXY_HOPS;
+const proxyHops=proxyHopsRaw===undefined?1:Number(proxyHopsRaw);
+if(!Number.isInteger(proxyHops)||proxyHops<0)throw new Error('TRUST_PROXY_HOPS must be a non-negative integer.');
+app.set('trust proxy',proxyHops===0?false:proxyHops);
 if(process.env.NODE_ENV==='production'&&(!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32||process.env.SESSION_SECRET==='development-only-change-this-secret')){
   throw new Error('Production startup blocked: configure a unique SESSION_SECRET of at least 32 characters.');
 }
-if(process.env.NODE_ENV==='production'){
-  app.set('trust proxy',1);
-  if(!process.env.SMTP_HOST||!process.env.SMTP_PORT||!process.env.SMTP_USER||!process.env.SMTP_PASS||!process.env.MAIL_FROM||!process.env.APP_BASE_URL)throw new Error('Production startup blocked: configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM and APP_BASE_URL.');
-}
+if(process.env.NODE_ENV==='production'&&(!process.env.SMTP_HOST||!process.env.SMTP_PORT||!process.env.SMTP_USER||!process.env.SMTP_PASS||!process.env.MAIL_FROM||!process.env.APP_BASE_URL))throw new Error('Production startup blocked: configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM and APP_BASE_URL.');
 app.set('view engine','ejs');
 app.set('views',path.join(__dirname,'views'));
 app.use(helmet({contentSecurityPolicy:false}));
@@ -41,11 +45,13 @@ app.use(async (req,res,next)=>{
 });
 app.use('/',require('./routes/auth'));
 app.use('/',require('./routes/account-security'));
+app.use('/',require('./routes/account-mode'));
 app.use('/apply',require('./routes/applications'));
 app.use('/marketplace',require('./routes/marketplace'));
 app.use('/pharmacy',require('./routes/pharmacy'));
 app.use('/',require('./routes/delivery'));
 app.use('/appointments',require('./routes/appointments'));
+app.use('/',require('./routes/home-visits'));
 app.use('/provider',require('./routes/provider'));
 app.use('/records',require('./routes/records'));
 app.use('/records',require('./routes/medical-documents'));
@@ -67,16 +73,21 @@ const io=new Server(server,{maxHttpBufferSize:1e6,serveClient:true});
 app.set('io',io);
 const {pairAllowed,providerActive}=chat;
 io.engine.use(sessionMiddleware);
-io.use(async(socket,next)=>{try{const origin=socket.handshake.headers.origin,host=socket.request.headers.host;if(origin&&new URL(origin).host!==host)return next(new Error('Cross-origin socket connections are not allowed.'));const u=socket.request.session?.user;if(!u||!['patient','professional','pharmacy','institution'].includes(u.role))return next(new Error('Sign in with a patient or approved provider account.'));if(u.role!=='patient'&&!await providerActive(u.id,u.role))return next(new Error('Provider approval is required for chat.'));socket.user=u;next();}catch(e){next(e);}});
+io.use(async(socket,next)=>{try{const origin=socket.handshake.headers.origin,host=socket.request.headers.host;if(origin&&new URL(origin).host!==host)return next(new Error('Cross-origin socket connections are not allowed.'));const u=socket.request.session?.user;if(!u||!['patient','professional','pharmacy','institution'].includes(u.role))return next(new Error('Sign in with a patient or approved provider account.'));if(u.role!=='patient'&&!(u.role==='professional'&&(u.activeRole||'patient')==='patient')&&!await providerActive(u.id,u.role))return next(new Error('Provider approval is required for chat.'));socket.user=u;next();}catch(e){next(e);}});
 io.on('connection',socket=>{
  const me=Number(socket.user.id);socket.join('user:'+me);
- socket.on('chat:join',async data=>{try{if(await pairAllowed(me,Number(data?.peerId)))socket.join('pair:'+Math.min(me,Number(data.peerId))+':'+Math.max(me,Number(data.peerId)));}catch{}});
- socket.on('call:invite',async data=>{try{const to=Number(data?.to);if(!await pairAllowed(me,to)||!['audio','video'].includes(data.kind)||!data.offer)return;const [[u]]=await db.execute('SELECT full_name,role FROM users WHERE id=?',[me]);io.to('user:'+to).emit('call:incoming',{from:me,name:u.full_name,role:u.role,kind:data.kind,offer:data.offer});}catch{}});
- socket.on('call:answer',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to)&&data.answer)io.to('user:'+to).emit('call:answered',{from:me,answer:data.answer});}catch{}});
- socket.on('call:signal',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to)&&data.candidate)io.to('user:'+to).emit('call:signal',{from:me,candidate:data.candidate});}catch{}});
- socket.on('call:end',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to))io.to('user:'+to).emit('call:ended',{from:me});}catch{}});
+ socket.on('chat:join',async data=>{try{if(await pairAllowed(me,Number(data?.peerId),socket.user.role==='professional'?(socket.user.activeRole||'patient'):socket.user.role))socket.join('pair:'+Math.min(me,Number(data.peerId))+':'+Math.max(me,Number(data.peerId)));}catch{}});
+ socket.on('call:invite',async data=>{try{const to=Number(data?.to);if(!await pairAllowed(me,to,socket.user.role==='professional'?(socket.user.activeRole||'patient'):socket.user.role)||!['audio','video'].includes(data.kind)||!data.offer)return;const [[u]]=await db.execute('SELECT full_name,role FROM users WHERE id=?',[me]);io.to('user:'+to).emit('call:incoming',{from:me,name:u.full_name,role:u.role,kind:data.kind,offer:data.offer});}catch{}});
+ socket.on('call:answer',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to,socket.user.role==='professional'?(socket.user.activeRole||'patient'):socket.user.role)&&data.answer)io.to('user:'+to).emit('call:answered',{from:me,answer:data.answer});}catch{}});
+ socket.on('call:signal',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to,socket.user.role==='professional'?(socket.user.activeRole||'patient'):socket.user.role)&&data.candidate)io.to('user:'+to).emit('call:signal',{from:me,candidate:data.candidate});}catch{}});
+ socket.on('call:end',async data=>{try{const to=Number(data?.to);if(await pairAllowed(me,to,socket.user.role==='professional'?(socket.user.activeRole||'patient'):socket.user.role))io.to('user:'+to).emit('call:ended',{from:me});}catch{}});
 });
-server.listen(PORT,()=>{console.log(`MediHome running at http://localhost:${PORT}`);require('./services/medication-notifier').start();});
+server.listen(PORT,()=>{
+  console.log(`MediHome running at http://localhost:${PORT}`);
+  const mail=require('./services/account-mail');
+  if(!mail.configured)console.warn('[EMAIL WARNING] SMTP is not configured. Verification and password-reset links will only be printed in this terminal in development. Configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and MAIL_FROM in .env to send real emails.');
+  require('./services/medication-notifier').start();
+});
 
 
 

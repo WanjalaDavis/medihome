@@ -1,0 +1,50 @@
+<%- include('../partials/head') %>
+<div class="provider-workspace"><%- include('../partials/provider-sidebar',{activeNav:'settings'}) %><main class="provider-main"><%- include('../partials/provider-topbar',{pageTitle:'Availability & services'}) %><div class="provider-page-content">
+  <%- include('../partials/alerts') %>
+  <div class="account-heading"><span class="eyebrow">PROFESSIONAL PROFILE</span><h1>Availability & services</h1><p>Complete these details so MediHome can identify suitable appointments and home visits for you.</p></div>
+  <form method="POST" action="/provider/settings" class="d-grid gap-4">
+   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+   <section class="account-card">
+    <h2><i class="bi bi-geo-alt me-2"></i>Where you work</h2>
+    <p class="text-muted">Use the places you genuinely serve. Patient addresses are checked against these areas when available.</p>
+    <div class="row g-3">
+     <div class="col-md-6"><label class="form-label" for="county">County</label><input class="form-control" id="county" name="county" maxlength="100" value="<%= preferences.county || '' %>" placeholder="e.g. Kisii"></div>
+     <div class="col-md-6"><label class="form-label" for="town">Town / service area</label><input class="form-control" id="town" name="town" maxlength="120" value="<%= preferences.town || '' %>" placeholder="e.g. Kisii Town"></div>
+     <div class="col-md-6"><label class="form-label" for="service_radius_km">Maximum travel distance (km)</label><input class="form-control" type="number" id="service_radius_km" name="service_radius_km" min="1" max="200" value="<%= preferences.service_radius_km || 15 %>"><div class="form-text">This is a preference until patient and provider GPS coordinates are available.</div></div>
+     <div class="col-md-6"><label class="form-label" for="languages">Languages spoken</label><input class="form-control" id="languages" name="languages" maxlength="255" value="<%= preferences.languages || '' %>" placeholder="English, Kiswahili, Ekegusii"></div>
+    </div>
+   </section>
+   <section class="account-card">
+    <h2><i class="bi bi-calendar-week me-2"></i>Working hours</h2>
+    <p class="text-muted">Select the days and hours when you can receive new requests.</p>
+    <div class="d-flex flex-wrap gap-3 mb-3">
+     <% const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']; days.forEach(day=>{ %>
+      <label class="form-check"><input class="form-check-input" type="checkbox" name="available_days" value="<%= day %>" <%= selectedDays.includes(day)?'checked':'' %>><span class="form-check-label"><%= day %></span></label>
+     <% }) %>
+    </div>
+    <div class="row g-3">
+     <div class="col-md-6"><label class="form-label" for="start_time">Start time</label><input class="form-control" type="time" id="start_time" name="start_time" value="<%= preferences.start_time || '08:00' %>"></div>
+     <div class="col-md-6"><label class="form-label" for="end_time">End time</label><input class="form-control" type="time" id="end_time" name="end_time" value="<%= preferences.end_time || '17:00' %>"></div>
+    </div>
+   </section>
+   <section class="account-card">
+    <h2><i class="bi bi-heart-pulse me-2"></i>Services and consultation options</h2>
+    <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" role="switch" id="accepts_home_visits" name="accepts_home_visits" value="1" <%= Number(preferences.accepts_home_visits)!==0?'checked':'' %>><label class="form-check-label" for="accepts_home_visits">I accept home-visit requests</label></div>
+    <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" role="switch" id="accepts_online" name="accepts_online" value="1" <%= Number(preferences.accepts_online)===1?'checked':'' %>><label class="form-check-label" for="accepts_online">I offer online consultations (where permitted)</label></div>
+    <label class="form-label" for="service_catalog">Services you are qualified and willing to provide</label>
+    <textarea class="form-control" id="service_catalog" name="service_catalog" rows="5" maxlength="2000" placeholder="Separate services with commas, e.g. wound dressing, elderly care"><%= serviceText %></textarea>
+    <div class="form-text">Separate services with commas. Only list services within your verified professional scope of practice. MediHome may review service listings.</div>
+    <div class="row g-3 mt-1">
+     <div class="col-md-6"><label class="form-label" for="home_visit_fee">Indicative home-visit fee (KES)</label><input class="form-control" type="number" id="home_visit_fee" name="home_visit_fee" min="0" max="100000" step="1" value="<%= preferences.home_visit_fee ?? '' %>" placeholder="Optional"></div>
+     <div class="col-md-6"><label class="form-label" for="consultation_fee">Indicative consultation fee (KES)</label><input class="form-control" type="number" id="consultation_fee" name="consultation_fee" min="0" max="100000" step="1" value="<%= preferences.consultation_fee ?? '' %>" placeholder="Optional"></div>
+    </div>
+   </section>
+   <section class="account-card">
+    <h2><i class="bi bi-person-lines-fill me-2"></i>Professional introduction</h2>
+    <label class="form-label" for="professional_bio">Short professional bio</label>
+    <textarea class="form-control" id="professional_bio" name="professional_bio" rows="4" maxlength="1500" placeholder="Describe your experience and the care you provide."><%= preferences.professional_bio || '' %></textarea>
+   </section>
+   <div class="d-flex justify-content-end"><button class="btn btn-primary rounded-pill px-4 py-2" type="submit"><i class="bi bi-check2-circle me-2"></i>Save professional settings</button></div>
+  </form>
+</div></main></div>
+<%- include('../partials/footer') %>

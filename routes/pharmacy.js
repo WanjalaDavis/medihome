@@ -62,16 +62,17 @@ router.get('/orders',async(req,res,next)=>{
   const [orders]=await db.execute(
    `SELECT o.id,o.total_amount,o.status,o.payment_status,o.delivery_address,o.customer_note,o.created_at,o.prescription_status,
     o.prescription_original_name,o.prescription_mime_type,o.prescription_review_note,o.clinical_prescription_id,
-    u.full_name AS patient_name,u.phone AS patient_phone,
+    o.cancellation_reason,o.cancelled_by,o.cancelled_at,u.full_name AS patient_name,u.phone AS patient_phone,
     GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items,
     MAX(i.requires_prescription) AS has_prescription_item
     FROM medicine_orders o JOIN users u ON u.id=o.patient_id
     JOIN medicine_order_items i ON i.order_id=o.id
-    WHERE o.pharmacy_id=? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 100`,[req.pharmacy.id]);
+    WHERE o.pharmacy_id=? AND o.status<>'cancelled' GROUP BY o.id ORDER BY o.created_at DESC LIMIT 100`,[req.pharmacy.id]);
   for(const order of orders){if(order.clinical_prescription_id){const [rxItems]=await db.execute('SELECT i.medicine_name,i.strength,i.dosage,i.frequency,i.duration,i.quantity,i.instructions,u.full_name AS prescriber_name FROM clinical_prescriptions p JOIN clinical_prescription_items i ON i.prescription_id=p.id JOIN users u ON u.id=p.provider_user_id WHERE p.id=? AND p.patient_id=(SELECT patient_id FROM medicine_orders WHERE id=?)',[order.clinical_prescription_id,order.id]);order.clinicalPrescription=rxItems;}}
+  const [cancelledOrders]=await db.execute(`SELECT o.id,o.total_amount,o.payment_status,o.cancellation_reason,o.cancelled_at,o.created_at,u.full_name AS patient_name,canceller.full_name AS cancelled_by_name,GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items FROM medicine_orders o JOIN users u ON u.id=o.patient_id LEFT JOIN users canceller ON canceller.id=o.cancelled_by JOIN medicine_order_items i ON i.order_id=o.id WHERE o.pharmacy_id=? AND o.status='cancelled' GROUP BY o.id ORDER BY o.cancelled_at DESC,o.created_at DESC LIMIT 100`,[req.pharmacy.id]);
   const [deliveries]=await db.execute("SELECT d.id,d.order_id,d.status,d.courier_user_id,u.full_name AS courier_name,u.email AS courier_email FROM medicine_deliveries d JOIN users u ON u.id=d.courier_user_id WHERE d.order_id IN (SELECT id FROM medicine_orders WHERE pharmacy_id=?)",[req.pharmacy.id]);
   const deliveryMap=new Map(deliveries.map(d=>[Number(d.order_id),d]));for(const order of orders)order.delivery=deliveryMap.get(Number(order.id))||null;
-  res.render('pharmacy/orders',{title:'Customer orders',orders,pharmacy:req.pharmacy});
+  res.render('pharmacy/orders',{title:'Customer orders',orders,cancelledOrders,pharmacy:req.pharmacy});
  }catch(err){next(err);}
 });
 
@@ -140,7 +141,7 @@ router.post('/orders/:id/prescription-review',[
   if(decision==='reject'){
    const [items]=await conn.execute('SELECT product_id,quantity FROM medicine_order_items WHERE order_id=?',[id]);
    for(const item of items)await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity+? WHERE id=? AND pharmacy_id=?',[item.quantity,item.product_id,req.pharmacy.id]);
-   await conn.execute("UPDATE medicine_orders SET prescription_status='rejected',status='cancelled',prescription_reviewed_by=?,prescription_reviewed_at=NOW(),prescription_review_note=? WHERE id=?",[req.session.user.id,note||'Prescription was not approved by the pharmacy.',id]);
+   await conn.execute("UPDATE medicine_orders SET prescription_status='rejected',status='cancelled',prescription_reviewed_by=?,prescription_reviewed_at=NOW(),prescription_review_note=?,cancellation_reason=?,cancelled_by=?,cancelled_at=NOW() WHERE id=?",[req.session.user.id,note||'Prescription was not approved by the pharmacy.',note||'Prescription was not approved by the pharmacy.',req.session.user.id,id]);
   }else{
    await conn.execute("UPDATE medicine_orders SET prescription_status='approved',prescription_reviewed_by=?,prescription_reviewed_at=NOW(),prescription_review_note=? WHERE id=?",[req.session.user.id,note,id]);
   }
@@ -153,9 +154,12 @@ router.post('/orders/:id/prescription-review',[
  finally{if(conn)conn.release();}
  res.redirect('/pharmacy/orders');
 });
-router.post('/orders/:id/status',async(req,res,next)=>{
+router.post('/orders/:id/status',[
+ body('cancellation_reason').if(body('decision').equals('cancel')).optional({checkFalsy:true}).trim().isLength({min:3,max:500})
+],async(req,res,next)=>{
  const id=req.params.id,decision=req.body.decision;
  const allowed=['confirm','cancel','processing'];
+ if(!validationResult(req).isEmpty()){req.flash('error','Cancellation reason must be between 3 and 500 characters.');return res.redirect('/pharmacy/orders');}
  if(!/^\d+$/.test(id)||!allowed.includes(decision)){req.flash('error','Invalid order action.');return res.redirect('/pharmacy/orders');}
  let conn;
  try{
@@ -179,9 +183,9 @@ router.post('/orders/:id/status',async(req,res,next)=>{
    if(order.status!=='confirmed'||order.payment_status!=='paid')throw new Error('Only confirmed and fully paid orders can enter preparation.');
    nextStatus='processing';action='medicine_order_processing';
   }
-  await conn.execute('UPDATE medicine_orders SET status=? WHERE id=?',[nextStatus,id]);
+  if(nextStatus==='cancelled'){const reason=String(req.body.cancellation_reason||'Cancelled by pharmacy.').trim().slice(0,500);await conn.execute('UPDATE medicine_orders SET status=?,cancellation_reason=?,cancelled_by=?,cancelled_at=NOW() WHERE id=?',[nextStatus,reason,req.session.user.id,id]);}else{await conn.execute('UPDATE medicine_orders SET status=? WHERE id=?',[nextStatus,id]);}
   const eventText=({confirmed:['Order confirmed','The pharmacy accepted your order. You can now complete payment.'],cancelled:['Order cancelled','The pharmacy cancelled the order and released its reserved stock.'],processing:['Preparation started','The pharmacy has started preparing your order.'],dispatched:['Order dispatched','The pharmacy has marked your order as dispatched.'],completed:['Order completed','The pharmacy marked this order as completed.']})[nextStatus];
-  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[id,nextStatus,eventText[0],eventText[1],req.session.user.id]);
+  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[id,nextStatus,eventText[0],nextStatus==='cancelled'?String(req.body.cancellation_reason||eventText[1]).trim().slice(0,500):eventText[1],req.session.user.id]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,action,'medicine_order',id,req.ip]);
   await conn.commit();
   req.flash('success',({confirmed:'Order confirmed. The patient can now pay by M-Pesa.',cancelled:'Order cancelled and reserved stock returned to inventory.',processing:'Order preparation started.',dispatched:'Order marked as dispatched.',completed:'Order marked as completed.'})[nextStatus]);

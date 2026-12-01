@@ -30,6 +30,10 @@
     "migrate:account-security": "node scripts/migrate-account-security.js",
     "test:account-security": "node scripts/test-account-security.js",
     "migrate:home-visits": "node scripts/migrate-home-visits.js",
+    "migrate:professional-preferences": "node scripts/migrate-professional-preferences.js",
+    "migrate:professional-subscriptions": "node scripts/migrate-professional-subscriptions.js",
+    "migrate:mpesa-subscriptions": "node scripts/migrate-mpesa-subscriptions.js",
+    "test:professional-matching": "node scripts/test-professional-matching.js",
     "test:home-visits": "node scripts/test-home-visits.js",
     "test:chat": "node scripts/test-chat-policy.js",
     "migrate:medical-records": "node scripts/migrate-medical-records.js",
@@ -44,14 +48,16 @@
     "test:medications": "node scripts/test-medication-management.js",
     "migrate:medication-notifications": "node scripts/migrate-medication-notifications.js",
     "setup:push": "node scripts/setup-web-push.js",
-    "test:medication-notifications": "node scripts/test-medication-notifications.js"
+    "test:medication-notifications": "node scripts/test-medication-notifications.js",
+    "test:email": "node scripts/test-email.js",
+    "migrate:home-visit-experience": "node scripts/migrate-home-visit-experience.js",
+    "test:home-visit-experience": "node scripts/test-home-visit-experience.js"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
-    "connect-flash": "^0.1.1",
     "dotenv": "^16.4.7",
     "ejs": "^3.1.10",
     "express": "^4.21.2",
