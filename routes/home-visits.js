@@ -58,7 +58,7 @@ const event = async (conn, visitId, actorId, type, note = null) => {
 };
 const validVisitId = id => /^\d+$/.test(String(id || ''));
 
-async function getCandidates({ profession, address, preferredAt, latitude, longitude }) {
+async function getCandidates({ profession, address, preferredAt, latitude, longitude, institutionId = null }) {
   const [rows] = await db.execute(
     `SELECT u.id,u.full_name,u.phone,pp.profession,pp.specialization,
       pref.county,pref.town,pref.service_radius_km,pref.available_days,pref.start_time,pref.end_time,
@@ -66,7 +66,8 @@ async function getCandidates({ profession, address, preferredAt, latitude, longi
      FROM users u JOIN professional_profiles pp ON pp.user_id=u.id
      LEFT JOIN professional_preferences pref ON pref.user_id=u.id
      WHERE u.role='professional' AND u.account_status='active' AND pp.verification_status='verified'
-       AND COALESCE(pref.accepts_home_visits,1)=1 AND pref.home_visit_fee IS NOT NULL`
+       AND COALESCE(pref.accepts_home_visits,1)=1 AND pref.home_visit_fee IS NOT NULL
+       AND (? IS NULL OR EXISTS(SELECT 1 FROM institution_memberships im WHERE im.institution_id=? AND im.professional_user_id=u.id AND im.status='approved'))`,[institutionId,institutionId]
   );
   return rows.map(p => {
     if (!matchesProfession(profession,p.profession) || !isAvailable(preferredAt,p)) return null;
@@ -105,7 +106,8 @@ router.get('/home-visits', requireAuth, requireRole('patient'), async (req,res,n
        WHERE u.role='professional' AND u.account_status='active' AND pp.verification_status='verified'
          AND COALESCE(pref.accepts_home_visits,1)=1 AND pref.home_visit_fee IS NOT NULL ORDER BY u.full_name LIMIT 150`
     );
-    res.render('account/home-visits',{title:'Home visits',requests,providers});
+    const [facilities]=await db.execute("SELECT id,name,institution_type,address FROM institutions WHERE approval_status='approved' ORDER BY name LIMIT 100");
+    res.render('account/home-visits',{title:'Home visits',requests,providers,facilities});
   } catch(e) { next(e); }
 });
 
@@ -115,6 +117,7 @@ router.post('/home-visits',
   body('service_description').trim().isLength({min:10,max:3000}),
   body('address').trim().isLength({min:5,max:255}),
   body('provider_user_id').optional({checkFalsy:true}).isInt({min:1}),
+  body('institution_id').optional({checkFalsy:true}).isInt({min:1}),
   async(req,res,next) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) { req.flash('error','Complete the requested service, care description and visit address.'); return res.redirect('/home-visits'); }
@@ -123,7 +126,9 @@ router.post('/home-visits',
     const latitude = cleanCoord(req.body.latitude), longitude = cleanLng(req.body.longitude);
     if ((latitude === null) !== (longitude === null)) { req.flash('error','Share both GPS coordinates together, or continue without GPS.'); return res.redirect('/home-visits'); }
     try {
-      const candidates = await getCandidates({profession:req.body.profession_needed,address:req.body.address,preferredAt,latitude,longitude});
+      let institutionId=null;
+      if(req.body.institution_id){const [[facility]]=await db.execute("SELECT id FROM institutions WHERE id=? AND approval_status='approved'",[req.body.institution_id]);if(!facility){req.flash('error','Select an approved institution.');return res.redirect('/home-visits');}institutionId=facility.id;}
+      const candidates = await getCandidates({profession:req.body.profession_needed,address:req.body.address,preferredAt,latitude,longitude,institutionId});
       let chosen = latitude !== null ? (candidates.find(p => p.straightKm !== null) || null) : null;
       if (req.body.provider_user_id) {
         chosen = candidates.find(p => Number(p.id) === Number(req.body.provider_user_id));
@@ -132,9 +137,9 @@ router.post('/home-visits',
       const status = chosen ? 'matched' : 'pending';
       const [result] = await db.execute(
         `INSERT INTO home_visit_requests
-         (patient_id,provider_user_id,profession_needed,service_description,address,latitude,longitude,location_accuracy_m,preferred_at,status,assigned_at,quoted_distance_km,estimated_travel_minutes,quoted_base_fee,quoted_travel_fee,quoted_total)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [req.session.user.id,chosen?.id || null,req.body.profession_needed.trim(),req.body.service_description.trim(),req.body.address.trim(),
+         (patient_id,provider_user_id,institution_id,profession_needed,service_description,address,latitude,longitude,location_accuracy_m,preferred_at,status,assigned_at,quoted_distance_km,estimated_travel_minutes,quoted_base_fee,quoted_travel_fee,quoted_total)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [req.session.user.id,chosen?.id || null,institutionId,req.body.profession_needed.trim(),req.body.service_description.trim(),
           latitude,longitude,Number(req.body.accuracy_m)||null,preferredAt,status,chosen?new Date():null,
           chosen?.roadKm ?? null,chosen?.minutes ?? null,chosen?.baseFee ?? null,chosen?.travelFee ?? null,chosen?.total ?? null]
       );

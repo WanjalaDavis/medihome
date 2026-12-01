@@ -1,0 +1,21 @@
+<%- include('../partials/head') %>
+<div class="provider-workspace">
+<%- include('../partials/institution-sidebar',{activeNav:'overview'}) %>
+<main class="provider-main">
+ <header class="provider-topbar"><div class="d-flex align-items-center gap-3"><button class="icon-button d-lg-none" id="providerSidebarToggle" data-portal-toggle aria-label="Open navigation"><i class="bi bi-list"></i></button><span class="breadcrumb-text">Institution <i class="bi bi-chevron-right"></i> <b>Overview</b></span></div><span class="provider-live"><i></i> Approved institution</span></header>
+ <section class="provider-content">
+  <span class="eyebrow">MEDIHOME INSTITUTION NETWORK</span>
+  <h1>Welcome, <%= facility.name %>.</h1>
+  <p class="provider-lead">This is your organisation's workspace. It is separate from an individual patient or healthcare professional account.</p>
+  <div class="provider-approved-banner"><span><i class="bi bi-hospital"></i></span><div><b>Your institution is approved</b><small>Your organisation can use its institution account to communicate with patients and manage its MediHome presence.</small></div><span class="provider-approved-pill">Verified</span></div>
+  <div class="provider-metric-grid">
+   <article><span class="quick-icon mint"><i class="bi bi-calendar2-check"></i></span><small>Appointments linked to this facility</small><strong><%= appointmentCount %></strong></article>
+   <article><span class="quick-icon lavender"><i class="bi bi-building"></i></span><small>Facility type</small><strong style="font-size:1.2rem;text-transform:capitalize"><%= String(facility.institution_type||'Other').replace(/_/g,' ') %></strong></article>
+   <article><span class="quick-icon peach"><i class="bi bi-shield-check"></i></span><small>Registration status</small><strong style="font-size:1.2rem">Approved</strong></article>
+  </div>
+  <div class="panel-card provider-next" id="activity"><span class="eyebrow">YOUR ORGANISATION</span><h2><%= facility.name %></h2><p><b>Registration number:</b> <%= facility.registration_number %><br><b>Location:</b> <%= facility.address %></p><div class="d-flex flex-wrap gap-2 mt-3"><a href="/messages" class="btn btn-primary rounded-pill px-4"><i class="bi bi-chat-dots me-2"></i>Open messages</a><a href="/profile" class="btn btn-outline-primary rounded-pill px-4"><i class="bi bi-building me-2"></i>View facility profile</a><a href="/settings" class="btn btn-outline-primary rounded-pill px-4"><i class="bi bi-gear me-2"></i>Account settings</a></div></div>
+  <div class="panel-card provider-next mt-4"><span class="eyebrow">IMPORTANT</span><h2>This is an organisation-only account</h2><p>Institution accounts do not have personal patient records, medicine orders, personal appointments, home visits or individual medical-professional tools. Patients and licensed professionals should use their own separate accounts.</p></div>
+ </section>
+</main>
+</div>
+<%- include('../partials/footer') %>

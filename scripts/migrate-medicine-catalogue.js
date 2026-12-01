@@ -1,0 +1,4 @@
+require('dotenv').config();
+const db=require('../config/db');
+async function add(table,column,type){const [[r]]=await db.execute('SELECT COUNT(*) n FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',[table,column]);if(!Number(r.n)){await db.execute('ALTER TABLE `'+table+'` ADD COLUMN `'+column+'` '+type);console.log('Added',table+'.'+column);}}
+(async()=>{try{for(const table of ['medicine_products','institution_medicine_products']){for(const [column,type] of [['active_ingredient','VARCHAR(180) NULL'],['strength','VARCHAR(80) NULL'],['dosage_form','VARCHAR(80) NULL'],['manufacturer','VARCHAR(180) NULL'],['expiry_date','DATE NULL']])await add(table,column,type);}console.log('Shared medicine catalogue fields are ready.');}catch(e){console.error(e);process.exitCode=1;}finally{await db.end();}})();

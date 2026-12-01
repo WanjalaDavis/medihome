@@ -7,6 +7,7 @@ const providerActive = typeof activeNav !== 'undefined' ? activeNav : 'overview'
  <a class="provider-side-link <%= providerActive==='overview'?'active':'' %>" href="/dashboard"><i class="bi bi-grid-1x2"></i> Overview</a>
  <a class="provider-side-link <%= providerActive==='appointments'?'active':'' %>" href="/provider/appointments"><i class="bi bi-calendar2-week"></i> Appointments</a>
  <a class="provider-side-link <%= providerActive==='home-visits'?'active':'' %>" href="/provider/home-visits"><i class="bi bi-house-heart"></i> Home visit requests</a>
+ <a class="provider-side-link <%= providerActive==='institutions'?'active':'' %>" href="/provider/institutions"><i class="bi bi-hospital"></i> Find an institution</a>
  <a class="provider-side-link <%= providerActive==='patient-records'?'active':'' %>" href="/records/provider"><i class="bi bi-file-medical"></i> Patient records</a>
  <a class="provider-side-link <%= providerActive==='settings'?'active':'' %>" href="/provider/settings"><i class="bi bi-sliders"></i> Availability & services</a>
  <a class="provider-side-link <%= providerActive==='subscription'?'active':'' %>" href="/provider/subscription"><i class="bi bi-gem"></i> Subscription</a>

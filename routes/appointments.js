@@ -13,19 +13,37 @@ router.get('/',async(req,res,next)=>{
    `SELECT u.id,u.full_name,pp.profession,pp.specialization,pp.regulator,pref.county,pref.town,pref.available_days,pref.start_time,pref.end_time,pref.accepts_online
     FROM users u JOIN professional_profiles pp ON pp.user_id=u.id LEFT JOIN professional_preferences pref ON pref.user_id=u.id
     WHERE ${where} ORDER BY u.full_name LIMIT 60`,params);
-  res.render('appointments/directory',{title:'Book an appointment',providers,search:q});
+  const [institutions]=await db.execute("SELECT id,name,institution_type,address FROM institutions WHERE approval_status='approved' ORDER BY name LIMIT 100");
+  const [facilityServices]=await db.execute("SELECT id,institution_id,name,category,price FROM institution_services WHERE status='active' ORDER BY category,name");
+  res.render('appointments/directory',{title:'Book an appointment',providers,institutions,facilityServices,search:q});
  }catch(err){next(err);}
 });
 router.get('/mine',async(req,res,next)=>{
  try{
   const [appointments]=await db.execute(
-   `SELECT a.id,a.appointment_at,a.reason,a.status,a.created_at,u.full_name AS provider_name,pp.profession,pp.specialization
+   `SELECT a.id,a.appointment_at,a.reason,a.status,a.created_at,u.full_name AS provider_name,pp.profession,pp.specialization,i.name AS institution_name,s.name AS service_name
     FROM appointments a LEFT JOIN users u ON u.id=a.provider_user_id
-    LEFT JOIN professional_profiles pp ON pp.user_id=u.id
+    LEFT JOIN professional_profiles pp ON pp.user_id=u.id LEFT JOIN institutions i ON i.id=a.institution_id LEFT JOIN institution_services s ON s.id=a.institution_service_id
     WHERE a.patient_id=? ORDER BY a.appointment_at DESC LIMIT 60`,[req.session.user.id]);
   res.render('appointments/mine',{title:'My appointments',appointments});
  }catch(err){next(err);}
 });
+router.post('/institution',[
+ body('institution_id').isInt({min:1}),
+ body('service_id').optional({checkFalsy:true}).isInt({min:1}),
+ body('appointment_at').matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+ body('reason').trim().isLength({min:5,max:2000})
+],async(req,res,next)=>{try{
+ if(!validationResult(req).isEmpty()){req.flash('error','Choose a facility, future appointment time and brief reason.');return res.redirect('/appointments');}
+ const [[facility]]=await db.execute("SELECT id FROM institutions WHERE id=? AND approval_status='approved'",[req.body.institution_id]);
+ if(!facility){req.flash('error','That facility is not currently available.');return res.redirect('/appointments');}
+ let serviceId=null;if(req.body.service_id){const [[service]]=await db.execute("SELECT id FROM institution_services WHERE id=? AND institution_id=? AND status='active'",[req.body.service_id,facility.id]);if(!service){req.flash('error','That facility service is no longer available.');return res.redirect('/appointments');}serviceId=service.id;}
+ const [result]=await db.execute("INSERT INTO appointments(patient_id,institution_id,institution_service_id,appointment_at,reason,status) SELECT ?,?,?,?,?, 'pending' WHERE STR_TO_DATE(?, '%Y-%m-%dT%H:%i')>NOW()",[req.session.user.id,facility.id,serviceId,req.body.appointment_at.replace('T',' '),req.body.reason.trim(),req.body.appointment_at]);
+ if(!result.affectedRows){req.flash('error','Appointment time must be in the future.');return res.redirect('/appointments');}
+ await db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'institution_appointment_requested','appointment',result.insertId,req.ip]);
+ req.flash('success','Your appointment request has been sent to the selected facility. The institution will review and assign a suitable professional.');
+ res.redirect('/appointments/mine');
+ }catch(e){next(e);}});
 router.post('/',[
  body('provider_user_id').isInt({min:1}),
  body('appointment_at').matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),

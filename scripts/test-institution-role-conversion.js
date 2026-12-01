@@ -1,0 +1,24 @@
+const assert=require('assert');
+const dbPath=require.resolve('../config/db');
+let updated=false,audited=false;
+require.cache[dbPath]={id:dbPath,filename:dbPath,loaded:true,exports:{execute:async(sql)=>{if(sql.includes('SELECT u.account_status'))return [[{account_status:'active',role:'patient',professional_verified:0,approved_institution:1}]];if(sql.startsWith("UPDATE users SET role='institution'")){updated=true;return [{affectedRows:1}];}if(sql.includes('INSERT INTO audit_logs')){audited=true;return [{affectedRows:1}];}throw new Error('Unexpected SQL in test: '+sql);}}};
+const {requireAuth,requireRole}=require('../middleware/auth');
+(async()=>{
+ const req={session:{user:{id:77,role:'patient'}},ip:'127.0.0.1',flash(){}};
+ const res={};
+ let passed=false;
+ await requireAuth(req,res,()=>{passed=true;});
+ assert(passed,'authentication middleware should continue');
+ assert.equal(req.session.user.role,'institution','approved facility owner must be converted to institution role');
+ assert(updated,'database account role must be converted');
+ assert(audited,'role conversion must be audited');
+ let institutionAllowed=false;
+ requireRole('institution')(req,{status(){return this;},render(){throw new Error('Institution access should be allowed');}},()=>{institutionAllowed=true;});
+ assert(institutionAllowed,'institution role must access institution routes');
+ let patientAllowed=false;
+ requireRole('patient')(req,{status(){return this;},render(){}},()=>{patientAllowed=true;});
+ assert(!patientAllowed,'institution account must not retain patient access');
+ console.log('PASS approved patient-origin account converts to institution');
+ console.log('PASS conversion is recorded in audit log');
+ console.log('PASS institution access allowed; patient access denied');
+})().catch(e=>{console.error(e);process.exit(1);});

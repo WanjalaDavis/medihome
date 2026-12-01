@@ -17,6 +17,37 @@ router.post('/mpesa/callback/:token',async(req,res)=>{
   conn=await db.getConnection();await conn.beginTransaction();
   const [payments]=await conn.execute('SELECT * FROM mpesa_payments WHERE checkout_request_id=? FOR UPDATE',[String(checkoutId)]);
   if(!payments.length){
+   const [facilityPayments]=await conn.execute('SELECT * FROM institution_mpesa_payments WHERE checkout_request_id=? FOR UPDATE',[String(checkoutId)]);
+   if(facilityPayments.length){
+    const payment=facilityPayments[0];
+    if(['paid','failed','review'].includes(payment.status)){await conn.commit();return callbackAck(res);}
+    const resultCode=Number(callback.ResultCode),description=String(callback.ResultDesc||'M-Pesa callback received').slice(0,500);
+    const [[order]]=await conn.execute('SELECT * FROM institution_orders WHERE id=? FOR UPDATE',[payment.order_id]);
+    if(!order){await conn.execute("UPDATE institution_mpesa_payments SET status='review',result_description='Order missing; manual reconciliation required.',callback_received_at=NOW() WHERE id=?",[payment.id]);await conn.commit();return callbackAck(res);}
+    if(resultCode!==0){
+     await conn.execute("UPDATE institution_mpesa_payments SET status='failed',result_code=?,result_description=?,callback_received_at=NOW() WHERE id=?",[resultCode,description,payment.id]);
+     if(order.status==='awaiting_payment'){
+      if(!order.stock_released)await conn.execute('UPDATE institution_medicine_products SET stock_quantity=stock_quantity+? WHERE id=? AND institution_id=?',[order.quantity,order.product_id,order.institution_id]);
+      await conn.execute("UPDATE institution_orders SET status='payment_failed',stock_released=1 WHERE id=?",[order.id]);
+     }
+     await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)",[payment.patient_id,'institution_mpesa_payment_failed','institution_order',order.id]);
+     await conn.commit();return callbackAck(res);
+    }
+    const meta=mpesa.callbackItems(callback),amount=Number(meta.Amount),receipt=String(meta.MpesaReceiptNumber||'').trim().toUpperCase();
+    const phone=toPhone(meta.PhoneNumber),expectedPhone=toPhone(payment.phone_number);
+    if(!receipt||!Number.isFinite(amount)||amount!==Number(payment.amount)||!phone||phone!==expectedPhone||order.status!=='awaiting_payment'){
+     await conn.execute("UPDATE institution_mpesa_payments SET status='review',result_code=0,result_description=?,callback_received_at=NOW() WHERE id=?",[('Facility payment requires manual reconciliation: '+description).slice(0,500),payment.id]);
+     await conn.execute("UPDATE institution_orders SET status='review' WHERE id=?",[order.id]);
+     await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)",[payment.patient_id,'institution_mpesa_payment_requires_review','institution_order',order.id]);
+     await conn.commit();return callbackAck(res);
+    }
+    const [dupes]=await conn.execute('SELECT id FROM mpesa_payments WHERE mpesa_receipt_number=? UNION ALL SELECT id FROM mpesa_subscription_payments WHERE mpesa_receipt_number=? UNION ALL SELECT id FROM institution_mpesa_payments WHERE mpesa_receipt_number=? AND id<>? LIMIT 1',[receipt,receipt,receipt,payment.id]);
+    if(dupes.length){await conn.execute("UPDATE institution_mpesa_payments SET status='review',result_description='Duplicate M-Pesa receipt requires reconciliation.',callback_received_at=NOW() WHERE id=?",[payment.id]);await conn.execute("UPDATE institution_orders SET status='review' WHERE id=?",[order.id]);await conn.commit();return callbackAck(res);}
+    await conn.execute("UPDATE institution_mpesa_payments SET status='paid',mpesa_receipt_number=?,payer_phone=?,result_code=0,result_description=?,callback_received_at=NOW() WHERE id=?",[receipt,phone,description,payment.id]);
+    await conn.execute("UPDATE institution_orders SET status='paid' WHERE id=?",[order.id]);
+    await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(?,?,?,?)",[payment.patient_id,'institution_mpesa_payment_confirmed','institution_order',order.id]);
+    await conn.commit();return callbackAck(res);
+   }
    const [subPayments]=await conn.execute('SELECT * FROM mpesa_subscription_payments WHERE checkout_request_id=? FOR UPDATE',[String(checkoutId)]);
    if(!subPayments.length){await conn.rollback();return callbackAck(res);}
    const payment=subPayments[0];

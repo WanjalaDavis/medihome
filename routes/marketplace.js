@@ -46,23 +46,46 @@ async function hasValidPrescriptionSignature(filePath){
   }finally{await handle.close();}
 }
 
+const medicineImageRoot=path.join(__dirname,'..','storage','medicine-images');
+router.get('/medicine-image/:source/:id',async(req,res,next)=>{try{
+ if(!/^\d+$/.test(req.params.id)||!['pharmacy','facility'].includes(req.params.source))return res.sendStatus(404);
+ let row;
+ if(req.params.source==='pharmacy'){[[row]]=await db.execute("SELECT p.image_path FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE p.id=? AND p.status='active' AND ph.approval_status='approved'",[req.params.id]);}
+ else{[[row]]=await db.execute("SELECT p.image_path FROM institution_medicine_products p JOIN institutions i ON i.id=p.institution_id WHERE p.id=? AND p.status='active' AND i.approval_status='approved'",[req.params.id]);}
+ if(!row)return res.sendStatus(404);
+ const file=row.image_path&&path.join(medicineImageRoot,path.basename(row.image_path));
+ if(!file||!fs.existsSync(file))return res.sendStatus(404);
+ res.set('Cache-Control','private, max-age=300');res.type(path.extname(file));res.sendFile(file);
+ }catch(e){next(e);}});
+
 router.get('/',async(req,res,next)=>{
  try{
-  const q=String(req.query.q||'').trim().slice(0,100);
-  const params=[];
-  let where="p.status='active' AND ph.approval_status='approved'";
-  if(q){where+=" AND (p.name LIKE ? OR p.description LIKE ? OR ph.name LIKE ?)";params.push('%'+q+'%','%'+q+'%','%'+q+'%');}
-  const [products]=await db.execute(
-   `SELECT p.id,p.name,p.description,p.price,p.stock_quantity,p.requires_prescription,ph.name AS pharmacy_name,ph.address AS pharmacy_address
-    FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id
-    WHERE ${where} ORDER BY p.created_at DESC LIMIT 60`,params);
+  const q=String(req.query.q||'').trim().slice(0,100),like='%'+q+'%';
+  const [products]=await db.execute(`SELECT * FROM (
+   SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.manufacturer,p.price,p.stock_quantity,p.requires_prescription,p.image_path,ph.name AS supplier_name,ph.address AS supplier_address,'pharmacy' AS source
+   FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id
+   WHERE p.status='active' AND p.stock_quantity>0 AND ph.approval_status='approved'
+   UNION ALL
+   SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.manufacturer,p.price,p.stock_quantity,p.requires_prescription,p.image_path,i.name AS supplier_name,i.address AS supplier_address,'facility' AS source
+   FROM institution_medicine_products p JOIN institutions i ON i.id=p.institution_id
+   WHERE p.status='active' AND p.stock_quantity>0 AND i.approval_status='approved'
+  ) catalogue WHERE (?='' OR name LIKE ? OR description LIKE ? OR active_ingredient LIKE ? OR supplier_name LIKE ?)
+  ORDER BY name LIMIT 100`,[q,like,like,like,like]);
   const [prescriptions]=await db.execute("SELECT p.id,p.diagnosis,p.created_at,p.expires_at,i.id AS item_id,i.medicine_name,i.strength,i.dosage,i.frequency,i.duration,i.quantity,i.refills,i.instructions FROM clinical_prescriptions p JOIN clinical_prescription_items i ON i.prescription_id=p.id WHERE p.patient_id=? AND p.status='active' AND (p.expires_at IS NULL OR p.expires_at>NOW()) ORDER BY p.created_at DESC,i.id",[req.session.user.id]);
-  const rxByMedicine=new Map();for(const rx of prescriptions){const key=(rx.medicine_name+' '+(rx.strength||'')).toLowerCase().replace(/[^a-z0-9]/g,'');if(!rxByMedicine.has(key))rxByMedicine.set(key,[]);rxByMedicine.get(key).push(rx);}
-  for(const product of products){const key=product.name.toLowerCase().replace(/[^a-z0-9]/g,'');product.clinicalPrescriptions=rxByMedicine.get(key)||[];}
+  const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  for(const product of products){
+   product.clinicalPrescriptions=prescriptions.filter(rx=>(norm(rx.medicine_name)===norm(product.name)||norm(rx.medicine_name)===norm(product.active_ingredient))&&(!rx.strength||norm(rx.strength)===norm(product.strength)));
+  }
   res.render('marketplace/index',{title:'Medicine marketplace',products,search:q});
  }catch(err){next(err);}
 });
 
+router.get('/facilities',requireRole('patient'),async(req,res,next)=>{try{
+ const [institutions]=await db.execute("SELECT id,owner_user_id,name,institution_type,address FROM institutions WHERE approval_status='approved' ORDER BY name LIMIT 200");
+ const [services]=await db.execute("SELECT s.*,i.name AS institution_name,i.address FROM institution_services s JOIN institutions i ON i.id=s.institution_id WHERE s.status='active' AND i.approval_status='approved' ORDER BY i.name,s.category,s.name LIMIT 500");
+ const [medicines]=await db.execute("SELECT p.*,i.name AS institution_name,i.address FROM institution_medicine_products p JOIN institutions i ON i.id=p.institution_id WHERE p.status='active' AND p.stock_quantity>0 AND i.approval_status='approved' ORDER BY i.name,p.name LIMIT 500");
+ res.render('marketplace/facilities',{title:'Hospitals and facility services',institutions,services,medicines});
+ }catch(e){next(e);}});
 router.get('/orders',requireRole('patient'),async(req,res,next)=>{
  try{
   const view=req.query.view==='cancelled'?'cancelled':'active';

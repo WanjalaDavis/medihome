@@ -254,4 +254,25 @@
 .hv-report-form{padding-top:14px;border-top:1px solid #dcece6}.hv-report-form label{font-size:.74rem;font-weight:700}
 @media(max-width:700px){.hv-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.hv-quote>div{min-width:50%;}.hv-professional-card{flex-wrap:wrap}.hv-professional-card .hv-verified{margin-left:0}.hv-dispatch-banner{align-items:flex-start}.hv-dispatch-stat{padding-left:12px}}
 
+/* Institution command centre */
+.institution-content{max-width:1450px}
+.institution-welcome{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:25px 28px;border:1px solid #dcece6;border-radius:18px;background:radial-gradient(circle at 92% 15%,#dff3ec 0,transparent 30%),linear-gradient(120deg,#fff,#f7fbf9);margin:24px 0}
+.institution-welcome h2{font-size:1.35rem;font-weight:850;margin:8px 0 5px}.institution-welcome p{color:#748681;font-size:.78rem;margin:0;text-transform:capitalize}
+.institution-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:22px 0 30px}
+.institution-metrics>a{display:flex;flex-direction:column;gap:5px;padding:18px 19px;border:1px solid #e5eeea;border-radius:15px;background:#fff;text-decoration:none;transition:.18s}
+.institution-metrics>a:hover{border-color:#b9dbcf;transform:translateY(-2px);box-shadow:0 12px 28px #163d3310}
+.institution-metrics small{font-size:.69rem;color:#80918c;font-weight:650}.institution-metrics strong{font-size:1.75rem;letter-spacing:-.05em;color:#203b40}.institution-metrics span{font-size:.65rem;color:#0b8278}
+.institution-section-title{font-size:1.05rem;font-weight:850;margin:28px 0 14px}
+.institution-module-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.institution-module-grid>a{display:flex;flex-direction:column;gap:7px;min-height:135px;padding:19px;border:1px solid #e5eeea;border-radius:15px;background:#fff;text-decoration:none;color:#244147;transition:.18s}
+.institution-module-grid>a:hover{border-color:#b7d9ce;box-shadow:0 12px 30px #153c3210;transform:translateY(-2px)}
+.institution-module-grid>a>i{font-size:1.35rem;color:#0b8278}.institution-module-grid b{font-size:.8rem}.institution-module-grid small{font-size:.67rem;color:#83928e;line-height:1.5}
+.institution-panel{padding:22px;background:#fff;border:1px solid #e5eeea;border-radius:16px;margin-top:20px}
+.institution-panel h2{font-size:1rem;font-weight:850;margin:0 0 15px;color:#233e43}
+.institution-panel .form-label{font-size:.72rem;font-weight:750;color:#4d6664}
+.institution-panel .form-control,.institution-panel .form-select{border-color:#e1ebe7;border-radius:9px;font-size:.78rem;min-height:40px}
+.institution-panel .table{font-size:.75rem}.institution-panel .table th{font-size:.65rem;text-transform:uppercase;letter-spacing:.06em;color:#879691;font-weight:800}
+.institution-sidebar .provider-side-link{font-size:.73rem}
+@media(max-width:1100px){.institution-module-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.institution-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.institution-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.institution-module-grid>a{padding:14px;min-height:125px}.institution-welcome{padding:18px;align-items:flex-start;flex-direction:column}.institution-metrics{gap:9px}.institution-metrics>a{padding:14px}.institution-panel{padding:15px}}
 .hv-live-map{height:230px;width:100%;border-radius:12px;overflow:hidden;border:1px solid #dce9e4;background:#edf4f1;z-index:1}

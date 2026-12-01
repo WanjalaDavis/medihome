@@ -7,6 +7,7 @@ const db=require('../config/db');
 const crypto=require('crypto');
 const bcrypt=require('bcryptjs');
 const {encrypt}=require('../services/delivery-code');
+const medicineImages=require('../services/medicine-images');
 router.use(requireAuth,requireRole('pharmacy'));
 const prescriptionRoot=path.join(__dirname,'..','storage','prescriptions');
 
@@ -26,25 +27,26 @@ router.get('/products',async(req,res,next)=>{
  }catch(err){next(err);}
 });
 router.get('/products/new',(req,res)=>res.render('pharmacy/product-form',{title:'Add medicine',product:null}));
-router.post('/products',[
+router.post('/products',medicineImages.upload.single('medicine_image'),[
  body('name').trim().isLength({min:2,max:180}),
  body('price').isFloat({min:0.01,max:1000000}),
  body('stock_quantity').isInt({min:0,max:100000}),
- body('description').optional({checkFalsy:true}).trim().isLength({max:2000})
+ body('description').optional({checkFalsy:true}).trim().isLength({max:2000}),
+ body('active_ingredient').optional({checkFalsy:true}).trim().isLength({max:180}),body('strength').optional({checkFalsy:true}).trim().isLength({max:80}),body('dosage_form').optional({checkFalsy:true}).trim().isLength({max:80}),body('manufacturer').optional({checkFalsy:true}).trim().isLength({max:180}),body('expiry_date').optional({checkFalsy:true}).isISO8601()
 ],async(req,res,next)=>{
  const errors=validationResult(req);
- if(!errors.isEmpty()){req.flash('error','Please check the product name, price and stock quantity.');return res.redirect('/pharmacy/products/new');}
+ if(!errors.isEmpty()||!req.file){if(req.file)fs.unlink(req.file.path,()=>{});req.flash('error','Provide valid medicine details and a clear product image (JPG, PNG or WebP, up to 3 MB).');return res.redirect('/pharmacy/products/new');}
  try{
-  await db.execute('INSERT INTO medicine_products(pharmacy_id,name,description,price,stock_quantity,requires_prescription,status) VALUES(?,?,?,?,?,?,?)',
-   [req.pharmacy.id,req.body.name.trim(),String(req.body.description||'').trim()||null,Number(req.body.price),Number(req.body.stock_quantity),req.body.requires_prescription==='on','active']);
+  await db.execute('INSERT INTO medicine_products(pharmacy_id,name,description,active_ingredient,strength,dosage_form,manufacturer,expiry_date,price,stock_quantity,requires_prescription,status,image_path) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+   [req.pharmacy.id,req.body.name.trim(),String(req.body.description||'').trim()||null,req.body.active_ingredient||null,req.body.strength||null,req.body.dosage_form||null,req.body.manufacturer||null,req.body.expiry_date||null,Number(req.body.price),Number(req.body.stock_quantity),req.body.requires_prescription==='on','active',path.basename(req.file.path)]);
   req.flash('success','Medicine added to your catalogue.');res.redirect('/pharmacy/products');
  }catch(err){next(err);}
 });
-router.post('/products/:id/update',[
+router.post('/products/:id/update',medicineImages.upload.single('medicine_image'),[
  body('name').trim().isLength({min:2,max:180}),
  body('price').isFloat({min:0.01,max:1000000}),
  body('stock_quantity').isInt({min:0,max:100000}),
- body('status').isIn(['active','inactive'])
+ body('status').isIn(['active','inactive']),body('active_ingredient').optional({checkFalsy:true}).trim().isLength({max:180}),body('strength').optional({checkFalsy:true}).trim().isLength({max:80}),body('dosage_form').optional({checkFalsy:true}).trim().isLength({max:80}),body('manufacturer').optional({checkFalsy:true}).trim().isLength({max:180}),body('expiry_date').optional({checkFalsy:true}).isISO8601()
 ],async(req,res,next)=>{
  if(!/^\d+$/.test(req.params.id))return res.sendStatus(404);
  const errors=validationResult(req);
@@ -52,8 +54,8 @@ router.post('/products/:id/update',[
  try{
   const [[reserved]]=await db.execute("SELECT COALESCE(SUM(i.quantity),0) AS total FROM medicine_order_items i JOIN medicine_orders o ON o.id=i.order_id WHERE i.product_id=? AND o.status='pending'",[req.params.id]);
   if(Number(req.body.stock_quantity)<Number(reserved.total)){req.flash('error','Stock cannot be reduced below quantities reserved by pending orders.');return res.redirect('/pharmacy/products');}
-  const [result]=await db.execute('UPDATE medicine_products SET name=?,description=?,price=?,stock_quantity=?,requires_prescription=?,status=? WHERE id=? AND pharmacy_id=?',
-   [req.body.name.trim(),String(req.body.description||'').trim()||null,Number(req.body.price),Number(req.body.stock_quantity),req.body.requires_prescription==='on',req.body.status,req.params.id,req.pharmacy.id]);
+  const [result]=await db.execute('UPDATE medicine_products SET name=?,description=?,active_ingredient=?,strength=?,dosage_form=?,manufacturer=?,expiry_date=?,price=?,stock_quantity=?,requires_prescription=?,status=?,image_path=COALESCE(?,image_path) WHERE id=? AND pharmacy_id=?',
+   [req.body.name.trim(),String(req.body.description||'').trim()||null,req.body.active_ingredient||null,req.body.strength||null,req.body.dosage_form||null,req.body.manufacturer||null,req.body.expiry_date||null,Number(req.body.price),Number(req.body.stock_quantity),req.body.requires_prescription==='on',req.body.status,req.file?path.basename(req.file.path):null,req.params.id,req.pharmacy.id]);
   req.flash(result.affectedRows?'success':'error',result.affectedRows?'Medicine details updated.':'Product not found.');res.redirect('/pharmacy/products');
  }catch(err){next(err);}
 });

@@ -1,0 +1,20 @@
+<aside class="provider-sidebar institution-sidebar" id="providerSidebar">
+ <a class="brand" href="/institution"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a>
+ <span class="provider-side-label">FACILITY MANAGEMENT</span>
+ <a class="provider-side-link <%= activeNav==='overview'?'active':'' %>" href="/institution"><i class="bi bi-grid-1x2"></i> Overview</a>
+ <a class="provider-side-link <%= activeNav==='staff'?'active':'' %>" href="/institution/staff"><i class="bi bi-people"></i> Clinical workforce</a>
+ <a class="provider-side-link <%= activeNav==='performance'?'active':'' %>" href="/institution/performance"><i class="bi bi-graph-up-arrow"></i> Staff performance</a>
+ <a class="provider-side-link <%= activeNav==='memberships'?'active':'' %>" href="/institution/memberships"><i class="bi bi-person-check"></i> Membership applications</a>
+ <a class="provider-side-link <%= activeNav==='appointments'?'active':'' %>" href="/institution/appointments"><i class="bi bi-calendar2-check"></i> Appointments</a>
+ <a class="provider-side-link <%= activeNav==='home-visits'?'active':'' %>" href="/institution/home-visits"><i class="bi bi-house-heart"></i> Home visit dispatch</a>
+ <a class="provider-side-link <%= activeNav==='services'?'active':'' %>" href="/institution/services"><i class="bi bi-heart-pulse"></i> Medical services</a>
+ <a class="provider-side-link <%= activeNav==='inventory'?'active':'' %>" href="/institution/inventory"><i class="bi bi-capsule"></i> Medicine inventory</a>
+ <a class="provider-side-link <%= activeNav==='orders'?'active':'' %>" href="/institution/orders"><i class="bi bi-bag-check"></i> Medicine orders</a>
+ <a class="provider-side-link <%= activeNav==='patient-access'?'active':'' %>" href="/institution/patient-access"><i class="bi bi-shield-lock"></i> Patient record access</a>
+ <span class="provider-side-label mt-3">ORGANISATION</span>
+ <a class="provider-side-link <%= activeNav==='profile'?'active':'' %>" href="/institution/profile"><i class="bi bi-building"></i> Facility profile</a>
+ <a class="provider-side-link <%= activeNav==='settings'?'active':'' %>" href="/institution/settings"><i class="bi bi-gear"></i> Account settings</a>
+ <a class="provider-side-link" href="/messages"><i class="bi bi-chat-dots"></i> Messages</a>
+ <div class="provider-sidebar-bottom"><div class="provider-verified"><i class="bi bi-patch-check-fill"></i><b>Verified institution</b><small>Organisation account</small></div>
+ <div class="provider-user"><span class="user-avatar"><%= (facility.name||'I').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><span><b><%= facility.name %></b><small>Institution administrator</small></span><form action="/logout" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="icon-button" title="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div></div>
+</aside>

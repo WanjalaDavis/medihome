@@ -7,13 +7,36 @@ router.get('/',requireAuth,async(req,res,next)=>{
   const activeRole=user.role==='professional'?(user.activeRole||'professional'):user.role;
   if(user.role==='admin')return res.redirect('/admin');
   if(user.role==='courier')return res.redirect('/courier');
+  if(user.role==='institution'){
+   const [[facility]]=await db.execute("SELECT id,approval_status FROM institutions WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 1",[user.id]);
+   if(!facility||facility.approval_status!=='approved')return res.redirect('/apply');
+   return res.redirect('/institution');
+  }
   if(activeRole==='patient'){
    const stats={appointments:0,orders:0,requests:0};
    const [[a]]=await db.execute('SELECT COUNT(*) AS total FROM appointments WHERE patient_id=?',[user.id]);
    const [[o]]=await db.execute('SELECT COUNT(*) AS total FROM medicine_orders WHERE patient_id=?',[user.id]);
    const [[h]]=await db.execute('SELECT COUNT(*) AS total FROM home_visit_requests WHERE patient_id=?',[user.id]);
    stats.appointments=a.total;stats.orders=o.total;stats.requests=h.total;
-   return res.render('dashboards/index',{title:'Overview',stats});
+  let medicineRecommendations=[];
+  const [healthHistory]=await db.execute("SELECT id,title,diagnosis,created_at FROM medical_records WHERE patient_id=? ORDER BY created_at DESC LIMIT 5",[user.id]);
+  if(activeRole==='patient'){
+   const [rxItems]=await db.execute("SELECT i.id,i.medicine_name,i.strength,i.dosage,i.frequency,i.duration,i.quantity,p.id AS prescription_id,p.diagnosis,p.expires_at FROM clinical_prescription_items i JOIN clinical_prescriptions p ON p.id=i.prescription_id WHERE p.patient_id=? AND p.status='active' AND (p.expires_at IS NULL OR p.expires_at>NOW()) ORDER BY p.created_at DESC,i.id DESC LIMIT 30",[user.id]);
+   if(rxItems.length){
+    const [pharmacyProducts]=await db.execute("SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.price,p.stock_quantity,p.requires_prescription,p.image_path,ph.name AS supplier_name,'pharmacy' AS source FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE p.status='active' AND p.stock_quantity>0 AND ph.approval_status='approved' ORDER BY p.price LIMIT 500");
+    const [facilityProducts]=await db.execute("SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.price,p.stock_quantity,p.requires_prescription,p.image_path,i.name AS supplier_name,'facility' AS source FROM institution_medicine_products p JOIN institutions i ON i.id=p.institution_id WHERE p.status='active' AND p.stock_quantity>0 AND i.approval_status='approved' ORDER BY p.price LIMIT 500");
+    const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const all=[...pharmacyProducts,...facilityProducts];
+    for(const rx of rxItems){
+     const rxName=norm(rx.medicine_name),rxStrength=norm(rx.strength||'');
+     const matches=all.filter(p=>{const name=norm(p.name),ingredient=norm(p.active_ingredient),strength=norm(p.strength||'');const identity=name===rxName||ingredient===rxName;const strengthMatch=!rxStrength||(strength===rxStrength);return identity&&strengthMatch;}).sort((a,b)=>Number(a.price)-Number(b.price)).slice(0,3);
+     if(matches.length)medicineRecommendations.push({rx,matches});
+    }
+   }
+  }
+   const [previousMedicines]=await db.execute("SELECT DISTINCT p.id,p.name,p.price,p.image_path,ph.name AS supplier_name,'pharmacy' AS source FROM medicine_order_items oi JOIN medicine_orders o ON o.id=oi.order_id JOIN medicine_products p ON p.id=oi.product_id JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE o.patient_id=? AND o.status<>'cancelled' AND p.status='active' AND p.stock_quantity>0 AND ph.approval_status='approved' UNION SELECT DISTINCT p.id,p.name,p.price,p.image_path,i.name AS supplier_name,'facility' AS source FROM institution_orders o JOIN institution_medicine_products p ON p.id=o.product_id JOIN institutions i ON i.id=p.institution_id WHERE o.patient_id=? AND o.status<>'cancelled' AND p.status='active' AND p.stock_quantity>0 AND i.approval_status='approved' ORDER BY name LIMIT 6",[user.id,user.id]);
+   const [featuredMedicines]=await db.execute("SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.price,p.stock_quantity,p.requires_prescription,p.image_path,ph.name AS supplier_name,'pharmacy' AS source FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE p.status='active' AND p.stock_quantity>0 AND ph.approval_status='approved' UNION ALL SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.price,p.stock_quantity,p.requires_prescription,p.image_path,i.name AS supplier_name,'facility' AS source FROM institution_medicine_products p JOIN institutions i ON i.id=p.institution_id WHERE p.status='active' AND p.stock_quantity>0 AND i.approval_status='approved' ORDER BY name LIMIT 8");
+   return res.render('dashboards/index',{title:'Overview',stats,medicineRecommendations,featuredMedicines,previousMedicines,healthHistory});
   }
   const [applications]=await db.execute('SELECT * FROM provider_applications WHERE user_id=? ORDER BY created_at DESC LIMIT 1',[user.id]);
   let application=applications[0]||null;
