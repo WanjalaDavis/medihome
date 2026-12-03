@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const { body, validationResult } = require('express-validator');
 const { requireAdmin } = require('../middleware/admin');
 const db = require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 
 router.use(requireAdmin);
 
@@ -179,7 +180,7 @@ router.post('/verification/:kind/:id',guard('verification.manage'),[
   if(kind==='professional'&&decision==='reject')await conn.execute("UPDATE users SET role='patient',account_status='active' WHERE id=?",[userId]);
   else await conn.execute('UPDATE users SET account_status=? WHERE id=?',[decision==='approve'?'active':'rejected',userId]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,kind+'_'+decision,kind,id,req.ip]);
-  await conn.commit();req.flash('success','Application '+newStatus+'.');
+  await conn.commit();await notifyUser(userId,{subject:'MediHome application '+newStatus,title:'Your '+kind+' application was '+newStatus,message:decision==='approve'?'Your application has been approved. You can now sign in and access the relevant MediHome workspace.':'Your application was not approved. Sign in to review any feedback provided by the administrator.',actionUrl:'/dashboard'});req.flash('success','Application '+newStatus+'.');
  }catch(e){await conn.rollback();req.flash('error',e.message||'Unable to review application.');}
  finally{conn.release();}
  res.redirect('/admin/verification');

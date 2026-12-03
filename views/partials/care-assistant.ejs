@@ -1,0 +1,25 @@
+<div class="mh-ai-widget" id="mhAiWidget" data-csrf="<%= csrfToken %>">
+  <section class="mh-ai-panel" id="mhAiPanel" aria-label="MediHome AI health assistant" aria-hidden="true">
+    <header class="mh-ai-header">
+      <div class="mh-ai-avatar"><i class="bi bi-heart-pulse-fill"></i><span></span></div>
+      <div class="mh-ai-title"><b>MediHome Care Assistant</b><small><i class="bi bi-stars"></i> Health information support</small></div>
+      <button type="button" class="mh-ai-close" id="mhAiClose" aria-label="Close assistant"><i class="bi bi-x-lg"></i></button>
+    </header>
+    <div class="mh-ai-safety"><i class="bi bi-shield-check"></i><span>Helpful health information, not a medical diagnosis. For emergencies, seek urgent care.</span></div>
+    <div class="mh-ai-messages" id="mhAiMessages" aria-live="polite">
+      <div class="mh-ai-message assistant"><div class="mh-ai-bubble">Hello <%= (currentUser.name||'there').split(' ')[0] %> 👋 I’m here to help you understand health concerns, prepare for appointments and recognise warning signs. What would you like help with today?</div><small>Care Assistant</small></div>
+    </div>
+    <div class="mh-ai-context"><label><input type="checkbox" id="mhAiHealthContext"> Allow use of my recent medical records and active prescriptions in this chat</label><small>Your records are only included when you tick this box.</small></div>
+    <div class="mh-ai-attachment" id="mhAiAttachment" hidden><img id="mhAiPreview" alt="Selected image preview"><span id="mhAiFileName"></span><button type="button" id="mhAiRemoveImage" aria-label="Remove image"><i class="bi bi-x-circle"></i></button></div>
+    <form class="mh-ai-compose" id="mhAiForm">
+      <input type="file" id="mhAiImage" accept="image/jpeg,image/png,image/webp" hidden>
+      <button type="button" class="mh-ai-tool" id="mhAiAttach" title="Attach a photo" aria-label="Attach a photo"><i class="bi bi-paperclip"></i></button>
+      <textarea id="mhAiInput" rows="1" maxlength="2500" placeholder="Describe what you're experiencing..." aria-label="Your message"></textarea>
+      <button type="button" class="mh-ai-tool" id="mhAiVoice" title="Speak your message" aria-label="Speak your message"><i class="bi bi-mic"></i></button>
+      <button type="submit" class="mh-ai-send" id="mhAiSend" aria-label="Send message"><i class="bi bi-arrow-up"></i></button>
+    </form>
+    <div class="mh-ai-footer"><span>AI can make mistakes. Confirm care decisions with a licensed professional.</span><a href="/appointments">Book care</a></div>
+  </section>
+  <button type="button" class="mh-ai-launch" id="mhAiLaunch" aria-label="Open MediHome Care Assistant"><span class="mh-ai-launch-icon"><i class="bi bi-stars"></i></span><span>Ask MediHome</span><i class="bi bi-chat-heart-fill"></i></button>
+</div>
+<script src="/js/care-assistant.js" defer></script>

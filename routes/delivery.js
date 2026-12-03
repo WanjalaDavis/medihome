@@ -11,7 +11,9 @@ router.get('/courier',requireAuth,requireRole('courier'),async(req,res,next)=>{
    FROM medicine_deliveries d JOIN medicine_orders o ON o.id=d.order_id JOIN users u ON u.id=o.patient_id
    JOIN medicine_order_items i ON i.order_id=o.id WHERE d.courier_user_id=? AND d.status NOT IN ('delivered','cancelled')
    GROUP BY d.id ORDER BY d.created_at DESC`,[req.session.user.id]);
-  res.render('delivery/courier',{title:'Courier workspace',deliveries});
+  const [history]=await db.execute(`SELECT d.id AS delivery_id,d.order_id,d.status AS delivery_status,d.delivery_address,d.created_at,d.delivered_at,o.total_amount,u.full_name AS patient_name,GROUP_CONCAT(CONCAT(i.product_name,' × ',i.quantity) SEPARATOR ', ') AS items FROM medicine_deliveries d JOIN medicine_orders o ON o.id=d.order_id JOIN users u ON u.id=o.patient_id LEFT JOIN medicine_order_items i ON i.order_id=o.id WHERE d.courier_user_id=? AND d.status IN ('delivered','cancelled') GROUP BY d.id ORDER BY COALESCE(d.delivered_at,d.updated_at) DESC LIMIT 30`,[req.session.user.id]);
+  const [[totals]]=await db.execute("SELECT COUNT(*) AS total, SUM(status='delivered') AS completed, SUM(status IN ('assigned','picked_up','on_the_way')) AS active FROM medicine_deliveries WHERE courier_user_id=?",[req.session.user.id]);
+  res.render('delivery/courier',{title:'Carrier workspace',deliveries,history,totals});
  }catch(e){next(e);}
 });
 router.post('/courier/:id/location',requireAuth,requireRole('courier'),[

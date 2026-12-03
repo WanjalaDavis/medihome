@@ -1,6 +1,7 @@
 const router=require('express').Router();
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 const rateLimit=require('express-rate-limit');
 const subscriptionPaymentLimiter=rateLimit({windowMs:15*60*1000,limit:4,standardHeaders:'draft-7',legacyHeaders:false,message:'Too many subscription payment attempts. Please wait before trying again.'});
 router.use(requireAuth,requireRole('professional'));
@@ -64,12 +65,14 @@ router.post('/appointments/:id/status',async(req,res,next)=>{
  if(!/^\d+$/.test(id)||!transitions[decision]){req.flash('error','Invalid appointment action.');return res.redirect('/provider/appointments');}
  const transition=transitions[decision];
  try{
+  const [[appointment]]=await db.execute('SELECT patient_id,appointment_at FROM appointments WHERE id=? AND provider_user_id=?',[id,req.session.user.id]);
   const [result]=await db.execute(
    'UPDATE appointments SET status=? WHERE id=? AND provider_user_id=? AND status=?',
    [transition.to,id,req.session.user.id,transition.from]);
   if(!result.affectedRows){req.flash('error','This appointment has already changed or is not assigned to your account.');return res.redirect('/provider/appointments');}
   await db.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
    [req.session.user.id,'appointment_'+decision,'appointment',id,req.ip]);
+  if(appointment?.patient_id)await notifyUser(appointment.patient_id,{subject:'Appointment '+transition.to,title:'Your appointment status changed',message:'Your appointment for '+new Date(appointment.appointment_at).toLocaleString('en-KE')+' is now '+transition.to+'.',actionUrl:'/appointments/mine'});
   req.flash('success',decision==='confirm'?'Appointment confirmed.':decision==='complete'?'Appointment marked completed.':'Appointment request declined.');
   res.redirect('/provider/appointments');
  }catch(err){next(err);}
@@ -101,12 +104,13 @@ router.post('/home-visits/:id/accept',async(req,res,next)=>{
   if(!profile){req.flash('error','A verified professional profile is required.');return res.redirect('/dashboard');}
   const [[prefs]]=await db.execute('SELECT county,town,accepts_home_visits,available_days,start_time,end_time FROM professional_preferences WHERE user_id=?',[req.session.user.id]);
   if(prefs&&Number(prefs.accepts_home_visits)===0){req.flash('error','You have turned off home-visit availability in your professional settings.');return res.redirect('/provider/home-visits');}
-  const [[visit]]=await db.execute("SELECT address,preferred_at FROM home_visit_requests WHERE id=? AND ((status='pending' AND provider_user_id IS NULL) OR (status='matched' AND provider_user_id=?))",[req.params.id,req.session.user.id]);
+  const [[visit]]=await db.execute("SELECT address,preferred_at,patient_id FROM home_visit_requests WHERE id=? AND ((status='pending' AND provider_user_id IS NULL) OR (status='matched' AND provider_user_id=?))",[req.params.id,req.session.user.id]);
   if(visit&&prefs&&(prefs.county||prefs.town)&&![prefs.county,prefs.town].filter(Boolean).some(area=>String(visit.address||'').toLowerCase().includes(area.toLowerCase()))){req.flash('error','This visit is outside the service area saved in your professional settings.');return res.redirect('/provider/home-visits');}
   if(visit?.preferred_at&&prefs?.available_days){const date=new Date(visit.preferred_at),day=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][date.getDay()],time=date.toTimeString().slice(0,5);let days=prefs.available_days;if(typeof days==='string')days=JSON.parse(days);if(!days.includes(day)||time<String(prefs.start_time||'00:00:00').slice(0,5)||time>String(prefs.end_time||'23:59:59').slice(0,5)){req.flash('error','This visit falls outside your saved working hours.');return res.redirect('/provider/home-visits');}}
   const [result]=await db.execute("UPDATE home_visit_requests SET provider_user_id=?,status='accepted',assigned_at=COALESCE(assigned_at,NOW()),accepted_at=NOW() WHERE id=? AND ((status='pending' AND provider_user_id IS NULL) OR (status='matched' AND provider_user_id=?)) AND (LOWER(profession_needed)=LOWER(?) OR LOWER(?) LIKE CONCAT('%',LOWER(profession_needed),'%') OR profession_needed='Other healthcare professional')",[req.session.user.id,req.params.id,req.session.user.id,profile.profession,profile.profession]);
   if(!result.affectedRows){req.flash('error','This request is no longer available or does not match your profession.');return res.redirect('/provider/home-visits');}
   await db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'home_visit_accepted','home_visit_request',req.params.id,req.ip]);
+  if(visit?.patient_id)await notifyUser(visit.patient_id,{subject:'Professional accepted your home visit',title:'Your home visit request was accepted',message:'A verified professional has accepted your home visit request. Sign in to review the details and confirm the visit.',actionUrl:'/home-visits'});
   req.flash('success','You have accepted the home visit request. Contact the patient to coordinate the visit.');
   res.redirect('/provider/home-visits');
  }catch(e){next(e);}

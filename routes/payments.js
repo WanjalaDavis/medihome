@@ -4,6 +4,7 @@ const {body,validationResult}=require('express-validator');
 const crypto=require('crypto');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 const mpesa=require('../services/mpesa');
 const paymentLimiter=rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:'draft-7',legacyHeaders:false,message:'Too many payment attempts. Please wait before trying again.'});
 function callbackAck(res){return res.status(200).json({ResultCode:0,ResultDesc:'Accepted'});}
@@ -121,7 +122,9 @@ router.post('/mpesa/callback/:token',async(req,res)=>{
   await conn.execute("UPDATE medicine_orders SET payment_status='paid' WHERE id=?",[payment.order_id]);
   await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,NULL)',[payment.order_id,'payment_paid','M-Pesa payment confirmed','Safaricom confirmed the payment. Your order is ready for pharmacy preparation.']);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) VALUES(NULL,?,?,?)',['mpesa_payment_confirmed','medicine_order',payment.order_id]);
-  await conn.commit();return callbackAck(res);
+  await conn.commit();
+  await notifyUser(payment.patient_id,{subject:'M-Pesa payment confirmed',title:'Your medicine order payment was received',message:'M-Pesa has confirmed payment for order #'+payment.order_id+'. Your order can now proceed to pharmacy preparation.',actionUrl:'/marketplace/orders'});
+  return callbackAck(res);
  }catch(err){if(conn)await conn.rollback();console.error('M-Pesa callback processing failed:',err.message);return callbackAck(res);}
  finally{if(conn)conn.release();}
 });

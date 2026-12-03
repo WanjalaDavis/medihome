@@ -2,6 +2,7 @@ const router=require('express').Router();
 const {body,validationResult}=require('express-validator');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 
 async function verifiedProvider(id,conn=db){
  const [r]=await conn.execute("SELECT p.user_id FROM professional_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND p.verification_status='verified' AND u.account_status='active' AND u.role='professional'",[id]);return !!r.length;
@@ -55,6 +56,7 @@ router.post('/provider/:patientId',requireRole('professional'),
  await conn.execute("INSERT INTO medical_records(patient_id,author_user_id,record_type,title,diagnosis,clinical_notes,treatment_plan,consent_recorded_at) VALUES(?,?,'prescription',?,?,?, ?,?)",[patient,req.session.user.id,'Prescription issued',String(req.body.diagnosis||'').trim()||null,'A structured prescription was issued. See the prescriptions section for medicine and dosing details.',String(req.body.prescription_instructions||'').trim()||null,grant.granted_at]);
  await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'clinical_prescription_created','clinical_prescription',created.insertId,req.ip]);
  await conn.commit();}catch(e){await conn.rollback();throw e;}finally{conn.release();}
+ await notifyUser(patient,{subject:'A new prescription is available',title:'Your clinician issued a prescription',message:'A new prescription has been added to your MediHome medical record. Sign in to review the medicine instructions and validity details.',actionUrl:'/prescriptions/mine'});
  req.flash('success','Prescription issued and added to the patient medical record.');res.redirect('/records/provider/'+patient);
  }catch(e){req.flash('error',e.message||'Could not issue prescription.');res.redirect('/records/provider/'+patient);}});
 router.get('/pharmacy/inbox',requireRole('pharmacy'),async(req,res,next)=>{try{

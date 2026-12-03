@@ -1,19 +1,84 @@
+<% const activeNav='carrier'; %>
 <%- include('../partials/head') %>
-<div class="pharmacy-shell"><nav class="market-nav"><a class="brand" href="/"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span>Medi<span>Home</span></a><a class="btn btn-light rounded-pill" href="/profile">My profile</a><a class="btn btn-light rounded-pill" href="/settings">Settings</a><a class="btn btn-light rounded-pill" href="/messages">Messages</a><a class="btn btn-light rounded-pill" href="/dashboard">Dashboard</a></nav>
-<main class="pharmacy-content"><%- include('../partials/alerts') %><span class="eyebrow">COURIER WORKSPACE</span><h1>Your deliveries</h1><p class="text-muted mb-4">Share your live location only while carrying an active delivery. GPS sharing requires HTTPS and your browser's location permission.</p>
-<% if(!deliveries.length){ %><div class="market-empty"><i class="bi bi-bicycle"></i><h3>No active deliveries</h3><p>New assignments from MediHome pharmacies will appear here.</p></div><% } %>
-<% deliveries.forEach(d=>{ %><article class="order-card mb-3"><div class="d-flex justify-content-between gap-3 flex-wrap"><div><span class="eyebrow">ORDER #<%= d.order_id %></span><h3><%= d.patient_name %></h3><p><%= d.items %></p><p class="small"><i class="bi bi-telephone me-1"></i><%= d.patient_phone %></p><p><i class="bi bi-geo-alt me-1"></i><%= d.delivery_address %></p></div><span class="order-status status-<%= d.order_status %>"><%= d.delivery_status.replace('_',' ') %></span></div>
-<% if(d.delivery_status==='assigned'){ %><form method="POST" action="/courier/<%= d.delivery_id %>/status"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-primary rounded-pill" name="decision" value="pickup">Confirm collection from pharmacy</button></form><% } else { %>
-<div class="d-flex gap-2 flex-wrap mt-3"><button type="button" class="btn btn-primary rounded-pill" data-start-gps="<%= d.delivery_id %>"><i class="bi bi-geo-alt me-1"></i>Start live GPS sharing</button><button type="button" class="btn btn-outline-secondary rounded-pill" data-stop-gps>Stop sharing</button></div><p class="small text-muted mt-2" data-gps-status>GPS is not being shared.</p>
-<% if(d.delivery_status==='picked_up'){ %><form method="POST" action="/courier/<%= d.delivery_id %>/status" class="mt-3"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-outline-primary rounded-pill" name="decision" value="on_the_way">Start delivery journey</button></form><% } %>
-<form method="POST" action="/courier/<%= d.delivery_id %>/status" class="mt-3"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><label class="form-label fw-semibold">Patient handover PIN</label><div class="input-group"><input class="form-control" name="delivery_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit PIN" required><button class="btn btn-success" name="decision" value="delivered">Confirm handover</button></div><small class="text-muted">Ask the patient to provide the PIN shown in their MediHome order page. Do not mark delivered before handing over the medicine.</small></form>
-<% } %></article><% }); %></main></div>
+<div class="portal-layout carrier-portal-layout">
+  <%- include('../partials/patient-sidebar',{activeNav}) %>
+  <main class="portal-main carrier-portal-main">
+    <div class="portal-mobile-bar"><button class="icon-button" type="button" data-portal-toggle aria-label="Open navigation"><i class="bi bi-list"></i></button><span class="fw-bold">MediHome · Carrier tools</span></div>
+    <div class="carrier-main">
+    <%- include('../partials/alerts') %>
+    <section class="carrier-hero">
+      <div class="carrier-hero-copy">
+        <span class="carrier-kicker"><span class="carrier-live-dot"></span> CARRIER WORKSPACE</span>
+        <h1>Deliver care.<br><em>Make a difference.</em></h1>
+        <p>Your delivery hub keeps every assignment, handover and route in one clear place.</p>
+        <div class="carrier-hero-foot"><span><i class="bi bi-shield-check"></i> Secure patient handovers</span><span><i class="bi bi-geo-alt"></i> Live delivery tracking</span></div>
+      </div>
+      <div class="carrier-hero-art" aria-hidden="true">
+        <div class="carrier-orbit carrier-orbit-one"></div><div class="carrier-orbit carrier-orbit-two"></div>
+        <div class="carrier-package"><i class="bi bi-box-seam"></i><span class="carrier-package-cross"><i class="bi bi-plus-lg"></i></span></div>
+        <div class="carrier-route route-one"><i class="bi bi-geo-alt-fill"></i><span>Pickup</span></div>
+        <div class="carrier-route route-two"><i class="bi bi-house-heart-fill"></i><span>Patient</span></div>
+      </div>
+    </section>
+
+    <section class="carrier-metrics" aria-label="Delivery overview">
+      <article class="carrier-metric"><span class="carrier-metric-icon mint"><i class="bi bi-boxes"></i></span><div><small>All assignments</small><strong><%= Number(totals.total||0) %></strong><span>Deliveries assigned to you</span></div></article>
+      <article class="carrier-metric"><span class="carrier-metric-icon green"><i class="bi bi-check2-circle"></i></span><div><small>Completed</small><strong><%= Number(totals.completed||0) %></strong><span>Successfully handed over</span></div></article>
+      <article class="carrier-metric"><span class="carrier-metric-icon amber"><i class="bi bi-truck"></i></span><div><small>In progress</small><strong><%= Number(totals.active||0) %></strong><span>Awaiting delivery completion</span></div></article>
+    </section>
+
+    <div class="carrier-section-heading">
+      <div><span class="carrier-section-kicker">YOUR WORK QUEUE</span><h2>Active deliveries</h2><p>Only orders assigned to your account appear here.</p></div>
+      <span class="carrier-secure-note"><i class="bi bi-lock-fill"></i> Private & secure</span>
+    </div>
+    <div class="carrier-gps-note"><span class="carrier-gps-icon"><i class="bi bi-crosshair"></i></span><span><b>Location sharing is in your control</b><small>Start GPS only while completing an active delivery. Secure HTTPS and browser location permission are required.</small></span></div>
+
+    <% if(!deliveries.length){ %>
+      <section class="carrier-empty">
+        <div class="carrier-empty-visual"><span class="carrier-empty-circle"><i class="bi bi-bicycle"></i></span><span class="carrier-empty-spark spark-a"></span><span class="carrier-empty-spark spark-b"></span></div>
+        <span class="carrier-empty-tag">ALL CAUGHT UP</span>
+        <h3>No active deliveries right now</h3>
+        <p>There are no orders assigned to you at the moment. New delivery requests from MediHome pharmacies will appear here automatically.</p>
+        <div class="carrier-empty-foot"><i class="bi bi-bell"></i> Keep notifications enabled so you don't miss your next assignment.</div>
+      </section>
+    <% } %>
+
+    <div class="carrier-delivery-list">
+      <% deliveries.forEach(d=>{ %>
+        <article class="carrier-delivery-card">
+          <div class="carrier-delivery-top"><div><span class="carrier-order-ref">DELIVERY <b>#<%= d.delivery_id %></b> · ORDER #<%= d.order_id %></span><h3><%= d.patient_name %></h3><span class="carrier-order-items"><i class="bi bi-capsule"></i> <%= d.items %></span></div><span class="carrier-status status-<%= d.delivery_status %>"><i class="bi bi-circle-fill"></i><%= d.delivery_status.replace('_',' ') %></span></div>
+          <div class="carrier-delivery-details"><div><span class="carrier-detail-icon"><i class="bi bi-telephone"></i></span><span><small>Patient contact</small><b><%= d.patient_phone %></b></span></div><div><span class="carrier-detail-icon"><i class="bi bi-geo-alt"></i></span><span><small>Drop-off location</small><b><%= d.delivery_address %></b></span></div></div>
+          <div class="carrier-delivery-actions">
+            <% if(d.delivery_status==='assigned'){ %>
+              <form method="POST" action="/courier/<%= d.delivery_id %>/status"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="carrier-primary-btn" name="decision" value="pickup"><i class="bi bi-box-arrow-in-down"></i> Confirm pharmacy collection</button></form>
+            <% } else { %>
+              <div class="carrier-gps-actions"><button type="button" class="carrier-primary-btn" data-start-gps="<%= d.delivery_id %>"><i class="bi bi-broadcast"></i> Start live GPS</button><button type="button" class="carrier-secondary-btn" data-stop-gps><i class="bi bi-pause-circle"></i> Stop sharing</button></div>
+              <p class="carrier-gps-status" data-gps-status><i class="bi bi-geo"></i> GPS is not being shared.</p>
+              <% if(d.delivery_status==='picked_up'){ %><form method="POST" action="/courier/<%= d.delivery_id %>/status"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="carrier-secondary-btn" name="decision" value="on_the_way"><i class="bi bi-sign-turn-right"></i> Mark as on the way</button></form><% } %>
+              <form method="POST" action="/courier/<%= d.delivery_id %>/status" class="carrier-handover-form"><label for="delivery-pin-<%= d.delivery_id %>"><i class="bi bi-shield-lock"></i> Patient handover PIN</label><div><input id="delivery-pin-<%= d.delivery_id %>" class="form-control" name="delivery_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Enter 6-digit PIN" required><button class="carrier-complete-btn" name="decision" value="delivered"><i class="bi bi-check2"></i> Complete delivery</button></div><input type="hidden" name="_csrf" value="<%= csrfToken %>"><small>Only confirm after handing the medicine to the patient and verifying their PIN.</small></form>
+            <% } %>
+          </div>
+        </article>
+      <% }); %>
+    </div>
+
+    <section class="carrier-history" id="history">
+      <div class="carrier-section-heading"><div><span class="carrier-section-kicker">YOUR RECORD</span><h2>Recent delivery history</h2><p>A record of your completed and cancelled assignments.</p></div></div>
+      <% if(!history.length){ %><div class="carrier-history-empty"><i class="bi bi-clock-history"></i><span><b>Your history will appear here</b><small>Completed and cancelled deliveries are kept for your reference.</small></span></div><% } else { %>
+        <div class="carrier-history-list"><% history.forEach(d=>{ %><article class="carrier-history-row"><span class="carrier-history-icon"><i class="bi bi-box-seam"></i></span><span class="carrier-history-main"><b>Order #<%= d.order_id %> · <%= d.patient_name %></b><small><%= d.items||'Medicine order' %> · <%= d.delivery_address %></small></span><span class="carrier-history-amount">KES <%= Number(d.total_amount||0).toLocaleString() %></span><span class="carrier-status status-<%= d.delivery_status %>"><%= d.delivery_status.replace('_',' ') %></span></article><% }) %></div>
+      <% } %>
+    </section>
+    <footer class="carrier-footer"><span><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span> MediHome · Delivering care closer to home</span><small><i class="bi bi-shield-check"></i> Patient information is confidential. Use it only to complete the assigned delivery.</small></footer>
+    </div>
+  </main>
+</div>
 <script>
 (()=>{let watch=null,activeId=null,lastSent=0;const csrf=<%- JSON.stringify(csrfToken) %>;
-function statusFor(id){const btn=Array.from(document.querySelectorAll('[data-start-gps]')).find(b=>b.dataset.startGps===String(id));return btn?.closest('.order-card')?.querySelector('[data-gps-status]');}
-async function send(id,pos){if(Date.now()-lastSent<8000)return;lastSent=Date.now();try{const r=await fetch('/courier/'+id+'/location',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({_csrf:csrf,latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy})});if(!r.ok)throw new Error('Server rejected location');const el=statusFor(id);if(el)el.textContent='Live location shared · '+new Date().toLocaleTimeString();}catch(e){const el=statusFor(id);if(el)el.textContent='Could not share GPS. Check your connection and try again.';}}
+function statusFor(id){const btn=Array.from(document.querySelectorAll('[data-start-gps]')).find(b=>b.dataset.startGps===String(id));return btn?.closest('.carrier-delivery-card')?.querySelector('[data-gps-status]');}
+async function send(id,pos){if(Date.now()-lastSent<8000)return;lastSent=Date.now();try{const r=await fetch('/courier/'+id+'/location',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({_csrf:csrf,latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy})});if(!r.ok)throw new Error('Server rejected location');const el=statusFor(id);if(el)el.innerHTML='<i class="bi bi-broadcast-pin"></i> Live location shared · '+new Date().toLocaleTimeString();}catch(e){const el=statusFor(id);if(el)el.textContent='Could not share GPS. Check your connection and try again.';}}
 document.querySelectorAll('[data-start-gps]').forEach(btn=>btn.addEventListener('click',()=>{const id=btn.dataset.startGps,el=statusFor(id);if(!navigator.geolocation){if(el)el.textContent='This browser does not support GPS.';return;}if(!window.isSecureContext){if(el)el.textContent='GPS requires a secure HTTPS connection.';return;}if(watch!==null)navigator.geolocation.clearWatch(watch);activeId=id;lastSent=0;if(el)el.textContent='Requesting location permission…';watch=navigator.geolocation.watchPosition(pos=>send(id,pos),err=>{if(el)el.textContent='GPS error: '+err.message;},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});}));
 document.querySelectorAll('[data-stop-gps]').forEach(btn=>btn.addEventListener('click',()=>{if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null;const el=statusFor(activeId);if(el)el.textContent='GPS sharing stopped.';activeId=null;}));
 window.addEventListener('beforeunload',()=>{if(watch!==null)navigator.geolocation.clearWatch(watch);});
 })();
-</script><%- include('../partials/footer') %>
+</script>
+<%- include('../partials/footer') %>

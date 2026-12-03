@@ -4,6 +4,7 @@ const fs=require('fs');
 const {body,validationResult}=require('express-validator');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 const crypto=require('crypto');
 const bcrypt=require('bcryptjs');
 const {encrypt}=require('../services/delivery-code');
@@ -167,7 +168,7 @@ router.post('/orders/:id/status',[
  try{
   conn=await db.getConnection();await conn.beginTransaction();
   const [rows]=await conn.execute(
-   'SELECT o.id,o.status,o.payment_status,o.prescription_status,EXISTS(SELECT 1 FROM medicine_order_items i WHERE i.order_id=o.id AND i.requires_prescription=1) AS has_prescription_item FROM medicine_orders o WHERE o.id=? AND o.pharmacy_id=? FOR UPDATE',
+   'SELECT o.id,o.patient_id,o.status,o.payment_status,o.prescription_status,EXISTS(SELECT 1 FROM medicine_order_items i WHERE i.order_id=o.id AND i.requires_prescription=1) AS has_prescription_item FROM medicine_orders o WHERE o.id=? AND o.pharmacy_id=? FOR UPDATE',
    [id,req.pharmacy.id]);
   if(!rows.length)throw new Error('Order not found.');
   const order=rows[0];let nextStatus=null,action=null;
@@ -190,6 +191,7 @@ router.post('/orders/:id/status',[
   await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[id,nextStatus,eventText[0],nextStatus==='cancelled'?String(req.body.cancellation_reason||eventText[1]).trim().slice(0,500):eventText[1],req.session.user.id]);
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',[req.session.user.id,action,'medicine_order',id,req.ip]);
   await conn.commit();
+  await notifyUser(order.patient_id,{subject:'Medicine order '+nextStatus,title:'Your medicine order was updated',message:'Your order #'+id+' is now '+nextStatus+'. Sign in to view its status and tracking details.',actionUrl:'/marketplace/orders'});
   req.flash('success',({confirmed:'Order confirmed. The patient can now pay by M-Pesa.',cancelled:'Order cancelled and reserved stock returned to inventory.',processing:'Order preparation started.',dispatched:'Order marked as dispatched.',completed:'Order marked as completed.'})[nextStatus]);
  }catch(err){if(conn)await conn.rollback();req.flash('error',err.message||'Unable to update this order.');}
  finally{if(conn)conn.release();}

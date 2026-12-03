@@ -2,6 +2,7 @@ const router=require('express').Router();
 const {body,validationResult}=require('express-validator');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 const TYPES=['consultation','diagnosis','lab_result','progress_note','discharge_summary','other'];
 async function verifiedProvider(id){const [rows]=await db.execute("SELECT p.user_id FROM professional_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND p.verification_status='verified' AND u.account_status='active' AND u.role='professional'",[id]);return rows.length>0;}
 async function activeGrant(patientId,providerId,conn=db){const [rows]=await conn.execute("SELECT id,granted_at,expires_at FROM medical_record_access WHERE patient_id=? AND provider_user_id=? AND revoked_at IS NULL AND expires_at>NOW() ORDER BY id DESC LIMIT 1"+(conn!==db?' FOR UPDATE':''),[patientId,providerId]);return rows[0]||null;}
@@ -44,7 +45,7 @@ router.post('/provider/:patientId',requireRole('professional'),body('record_type
  await conn.beginTransaction();const grant=await activeGrant(req.params.patientId,req.session.user.id,conn);if(!grant)throw new Error('Patient consent is no longer active. Ask the patient to share access again.');
  const [[patient]]=await conn.execute("SELECT id FROM users WHERE id=? AND role='patient' AND account_status='active' FOR UPDATE",[req.params.patientId]);if(!patient)throw new Error('Patient account not found.');
  const [result]=await conn.execute("INSERT INTO medical_records(patient_id,author_user_id,record_type,title,diagnosis,clinical_notes,treatment_plan,follow_up_at,consent_recorded_at) VALUES(?,?,?,?,?,?,?,?,?)",[req.params.patientId,req.session.user.id,req.body.record_type,req.body.title.trim(),req.body.diagnosis?.trim()||null,req.body.clinical_notes.trim(),req.body.treatment_plan?.trim()||null,follow,grant.granted_at]);
- await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'medical_record_created','medical_record',result.insertId,req.ip]);await conn.commit();req.flash('success','Clinical record saved to the patient record.');res.redirect('/records/provider/'+req.params.patientId);
+ await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'medical_record_created','medical_record',result.insertId,req.ip]);await conn.commit();await notifyUser(req.params.patientId,{subject:'New medical report available',title:'Your clinician added a medical report',message:'A new clinical report titled "'+req.body.title.trim()+'" has been added to your medical record. Sign in to review it.',actionUrl:'/medical-records'});req.flash('success','Clinical record saved to the patient record.');res.redirect('/records/provider/'+req.params.patientId);
  }catch(e){await conn.rollback();req.flash('error',e.message||'Unable to save the clinical record.');res.redirect('/records/provider/'+req.params.patientId);}finally{conn.release();}
 });
 router.post('/institution-access/:id/decision',requireRole('patient'),async(req,res,next)=>{try{

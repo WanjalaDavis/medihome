@@ -2,6 +2,7 @@ const router=require('express').Router();
 const {body,validationResult}=require('express-validator');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const db=require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 router.use(requireAuth,requireRole('patient'));
 router.get('/',async(req,res,next)=>{
  try{
@@ -41,6 +42,8 @@ router.post('/institution',[
  const [result]=await db.execute("INSERT INTO appointments(patient_id,institution_id,institution_service_id,appointment_at,reason,status) SELECT ?,?,?,?,?, 'pending' WHERE STR_TO_DATE(?, '%Y-%m-%dT%H:%i')>NOW()",[req.session.user.id,facility.id,serviceId,req.body.appointment_at.replace('T',' '),req.body.reason.trim(),req.body.appointment_at]);
  if(!result.affectedRows){req.flash('error','Appointment time must be in the future.');return res.redirect('/appointments');}
  await db.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'institution_appointment_requested','appointment',result.insertId,req.ip]);
+ const [[owner]]=await db.execute('SELECT owner_user_id FROM institutions WHERE id=?',[facility.id]);
+ if(owner?.owner_user_id)await notifyUser(owner.owner_user_id,{subject:'New appointment request',title:'A patient requested an appointment',message:'A new appointment request has been submitted to your facility for '+req.body.appointment_at.replace('T',' ')+'. Review it in your institution dashboard.',actionUrl:'/dashboard'});
  req.flash('success','Your appointment request has been sent to the selected facility. The institution will review and assign a suitable professional.');
  res.redirect('/appointments/mine');
  }catch(e){next(e);}});
@@ -73,6 +76,7 @@ router.post('/',[
   if(!result.affectedRows){req.flash('error','Appointment time must be in the future.');return res.redirect('/appointments');}
   await db.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
    [req.session.user.id,'appointment_requested','appointment',result.insertId,req.ip]);
+  await notifyUser(req.body.provider_user_id,{subject:'New appointment request',title:'You have a new appointment request',message:'A patient has requested an appointment for '+req.body.appointment_at.replace('T',' ')+'. Sign in to review and respond.',actionUrl:'/provider/appointments'});
   req.flash('success','Your appointment request has been sent. It will appear as pending until the professional responds.');
   res.redirect('/appointments/mine');
  }catch(err){next(err);}

@@ -5,7 +5,7 @@ exports.requireAuth = async (req, res, next) => {
     return res.redirect('/login');
   }
   try {
-    const [rows] = await db.execute("SELECT u.account_status,u.role,EXISTS(SELECT 1 FROM professional_profiles pp WHERE pp.user_id=u.id AND pp.verification_status='verified') AS professional_verified,EXISTS(SELECT 1 FROM institutions i WHERE i.owner_user_id=u.id AND i.approval_status='approved') AS approved_institution FROM users u WHERE u.id=? LIMIT 1",[req.session.user.id]);
+    const [rows] = await db.execute("SELECT u.account_status,u.role,EXISTS(SELECT 1 FROM professional_profiles pp WHERE pp.user_id=u.id AND pp.verification_status='verified') AS professional_verified,EXISTS(SELECT 1 FROM institutions i WHERE i.owner_user_id=u.id AND i.approval_status='approved') AS approved_institution,EXISTS(SELECT 1 FROM carrier_profiles cp WHERE cp.user_id=u.id AND cp.verification_status='verified') AS carrier_verified FROM users u WHERE u.id=? LIMIT 1",[req.session.user.id]);
     if (!rows.length || rows[0].account_status === 'suspended') {
       req.session.destroy(()=>{});
       res.clearCookie('medihome.sid');
@@ -21,6 +21,7 @@ exports.requireAuth = async (req, res, next) => {
     }
     req.session.user.role=rows[0].role;
     if(rows[0].role==='institution')delete req.session.user.activeRole;
+    if(req.session.user.role==='courier'){req.session.user.activeRole='patient';req.session.user.carrierVerified=Number(rows[0].carrier_verified)===1;}
     if(req.session.user.role==='professional'){
       req.session.user.activeRole=req.session.user.activeRole||'patient';
       req.session.user.professionalVerified=Number(rows[0].professional_verified)===1;
@@ -35,17 +36,18 @@ exports.requireRole = (...roles) => (req, res, next) => {
   }
 
   const actualRole = user.role;
-  const activeRole = actualRole === 'professional' ? (user.activeRole || 'patient') : actualRole;
+  const activeRole = ['professional','courier'].includes(actualRole) ? (user.activeRole || 'patient') : actualRole;
 
   // A dual-role professional always retains access to their own patient
   // features. Workspace switching controls professional tools, not personal care.
-  const personalPatientAccess = actualRole === 'professional' && roles.includes('patient');
+  const personalPatientAccess = ['professional','courier'].includes(actualRole) && roles.includes('patient');
   const professionalWorkspaceAccess = actualRole === 'professional'
     && roles.includes('professional')
     && activeRole === 'professional';
-  const standardRoleAccess = actualRole !== 'professional' && roles.includes(actualRole);
+  const courierWorkspaceAccess = actualRole === 'courier' && roles.includes('courier') && user.carrierVerified === true;
+  const standardRoleAccess = !['professional','courier'].includes(actualRole) && roles.includes(actualRole);
 
-  if (!personalPatientAccess && !professionalWorkspaceAccess && !standardRoleAccess) {
+  if (!personalPatientAccess && !professionalWorkspaceAccess && !courierWorkspaceAccess && !standardRoleAccess) {
     return res.status(403).render('error', { title: 'Access denied', message: 'You do not have permission to access this area.' });
   }
   next();

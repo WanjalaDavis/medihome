@@ -7,12 +7,27 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(190) NOT NULL UNIQUE,
   phone VARCHAR(25) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('patient','professional','pharmacy','institution','admin') NOT NULL DEFAULT 'patient',
+  role ENUM('patient','professional','pharmacy','institution','courier','admin') NOT NULL DEFAULT 'patient',
   account_status ENUM('active','pending','suspended','rejected') NOT NULL DEFAULT 'active',
   email_verified_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_users_role_status (role, account_status)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS carrier_profiles (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  vehicle_type VARCHAR(40) NOT NULL,
+  vehicle_registration VARCHAR(40) NULL,
+  driving_licence_number VARCHAR(80) NULL,
+  document_path VARCHAR(255) NULL,
+  verification_status ENUM('pending','under_review','verified','rejected') NOT NULL DEFAULT 'pending',
+  verified_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_carrier_profile_user FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_carrier_verification(verification_status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS professional_profiles (

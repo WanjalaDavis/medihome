@@ -7,6 +7,7 @@ const multer=require('multer');
 const {requireAuth,requireRole}=require('../middleware/auth');
 const {verifyCsrfToken}=require('../middleware/csrf');
 const db=require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 const {decrypt}=require('../services/delivery-code');
 
 router.use(requireAuth);
@@ -155,10 +156,11 @@ router.post('/orders',requireRole('patient'),[
  try{
   conn=await db.getConnection();await conn.beginTransaction();
   const [rows]=await conn.execute(
-   `SELECT p.id,p.name,p.price,p.stock_quantity,p.requires_prescription,p.pharmacy_id,ph.approval_status
+   `SELECT p.id,p.name,p.price,p.stock_quantity,p.requires_prescription,p.pharmacy_id,ph.approval_status,ph.name AS pharmacy_name
     FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id
     WHERE p.id=? AND p.status='active' FOR UPDATE`,[req.body.product_id]);
   if(!rows.length||rows[0].approval_status!=='approved')throw new Error('This product is no longer available.');
+  if(String(rows[0].pharmacy_name||'').toUpperCase().includes('TEST ONLY'))throw new Error('This is a demonstration pharmacy listing and cannot accept real orders.');
   const product=rows[0],quantity=Number(req.body.quantity);
   if(product.requires_prescription)throw new Error('This medicine requires a prescription. Use the prescription upload option on its product card.');
   if(product.stock_quantity<quantity)throw new Error('There is not enough stock for the quantity requested.');
@@ -174,6 +176,8 @@ router.post('/orders',requireRole('patient'),[
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
    [req.session.user.id,'medicine_order_placed','medicine_order',order.insertId,req.ip]);
   await conn.commit();
+  const [[pharmacyOwner]]=await db.execute('SELECT owner_user_id FROM pharmacies WHERE id=?',[product.pharmacy_id]);
+  if(pharmacyOwner?.owner_user_id)await notifyUser(pharmacyOwner.owner_user_id,{subject:'New medicine order',title:'A patient placed a medicine order',message:'A new order #'+order.insertId+' is waiting for pharmacy review. Sign in to process the order.',actionUrl:'/pharmacy/orders'});
   req.flash('success','Your order request has been sent to the pharmacy. It is pending confirmation; no payment has been taken.');
   res.redirect('/marketplace/orders');
  }catch(err){if(conn)await conn.rollback();req.flash('error',err.message||'Could not place the order.');res.redirect('/marketplace');}
@@ -191,8 +195,9 @@ router.post('/orders/clinical-prescription',requireRole('patient'),[
  const [[rxItem]]=await conn.execute("SELECT i.*,p.id AS prescription_id,p.status AS prescription_status,p.expires_at,p.patient_id,p.provider_user_id,p.consent_recorded_at FROM clinical_prescription_items i JOIN clinical_prescriptions p ON p.id=i.prescription_id WHERE i.id=? AND p.patient_id=? FOR UPDATE",[req.body.prescription_item_id,req.session.user.id]);
  if(!rxItem||rxItem.prescription_status!=='active'||(rxItem.expires_at&&new Date(rxItem.expires_at)<new Date()))throw new Error('The selected clinical prescription is not active or has expired.');
  if(!rxItem.consent_recorded_at)throw new Error('The clinician-issued prescription has no recorded patient-consent event.');
- const [[product]]=await conn.execute("SELECT p.id,p.name,p.price,p.stock_quantity,p.requires_prescription,p.pharmacy_id,ph.approval_status FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE p.id=? AND p.status='active' FOR UPDATE",[req.body.product_id]);
+ const [[product]]=await conn.execute("SELECT p.id,p.name,p.price,p.stock_quantity,p.requires_prescription,p.pharmacy_id,ph.approval_status,ph.name AS pharmacy_name FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE p.id=? AND p.status='active' FOR UPDATE",[req.body.product_id]);
  if(!product||product.approval_status!=='approved')throw new Error('This product is no longer available from an approved pharmacy.');
+ if(String(product.pharmacy_name||'').toUpperCase().includes('TEST ONLY'))throw new Error('This is a demonstration pharmacy listing and cannot accept real orders.');
  const normalize=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
  if(!product.requires_prescription||normalize(product.name)!==normalize(rxItem.medicine_name+' '+(rxItem.strength||'')))throw new Error('This prescription item does not exactly match the selected prescription-only product and strength.');
  const quantity=Number(req.body.quantity);const [[used]]=await conn.execute("SELECT COALESCE(SUM(i.quantity),0) AS used_quantity FROM medicine_order_items i JOIN medicine_orders o ON o.id=i.order_id WHERE i.clinical_prescription_item_id=? AND o.status<>'cancelled'",[rxItem.id]);const remaining=Math.max(0,Number(rxItem.quantity)-Number(used.used_quantity));if(quantity>remaining)throw new Error('The requested quantity exceeds the remaining prescribed quantity.');if(quantity>product.stock_quantity)throw new Error('Insufficient pharmacy stock.');
@@ -202,7 +207,7 @@ router.post('/orders/clinical-prescription',requireRole('patient'),[
  await conn.execute('UPDATE medicine_products SET stock_quantity=stock_quantity-? WHERE id=?',[quantity,product.id]);
  await conn.execute('INSERT INTO medicine_order_events(order_id,status,title,description,actor_user_id) VALUES(?,?,?,?,?)',[order.insertId,'pending','Clinician prescription linked','A valid clinician-issued prescription was attached. The pharmacy must confirm the order before payment.',req.session.user.id]);
  await conn.execute("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)",[req.session.user.id,'clinical_prescription_marketplace_order','medicine_order',order.insertId,req.ip]);
- await conn.commit();req.flash('success','Prescription matched to the pharmacy product. Your order is awaiting pharmacy confirmation.');res.redirect('/marketplace/orders');
+ await conn.commit();const [[pharmacyOwner]]=await db.execute('SELECT owner_user_id FROM pharmacies WHERE id=?',[product.pharmacy_id]);if(pharmacyOwner?.owner_user_id)await notifyUser(pharmacyOwner.owner_user_id,{subject:'New prescription medicine order',title:'A prescription-linked order needs review',message:'A new order #'+order.insertId+' linked to a clinician-issued prescription is waiting for your pharmacy.',actionUrl:'/pharmacy/orders'});req.flash('success','Prescription matched to the pharmacy product. Your order is awaiting pharmacy confirmation.');res.redirect('/marketplace/orders');
  }catch(e){if(conn)await conn.rollback();req.flash('error',e.message||'Could not create the prescription order.');res.redirect('/marketplace');}finally{if(conn)conn.release();}
 });
 router.post('/orders/prescription',requireRole('patient'),handlePrescriptionUpload,verifyCsrfToken,[
@@ -220,10 +225,11 @@ router.post('/orders/prescription',requireRole('patient'),handlePrescriptionUplo
   if(!await hasValidPrescriptionSignature(savedFile))throw new Error('The uploaded file does not contain a valid PDF, JPG or PNG file signature.');
   conn=await db.getConnection();await conn.beginTransaction();
   const [rows]=await conn.execute(
-   `SELECT p.id,p.name,p.price,p.stock_quantity,p.requires_prescription,p.pharmacy_id,ph.approval_status
+   `SELECT p.id,p.name,p.price,p.stock_quantity,p.requires_prescription,p.pharmacy_id,ph.approval_status,ph.name AS pharmacy_name
     FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id
     WHERE p.id=? AND p.status='active' FOR UPDATE`,[req.body.product_id]);
   if(!rows.length||rows[0].approval_status!=='approved')throw new Error('This product is no longer available from an approved pharmacy.');
+  if(String(rows[0].pharmacy_name||'').toUpperCase().includes('TEST ONLY'))throw new Error('This is a demonstration pharmacy listing and cannot accept real orders.');
   const product=rows[0],quantity=Number(req.body.quantity);
   if(!product.requires_prescription)throw new Error('This product does not require a prescription. Use the ordinary order request instead.');
   if(product.stock_quantity<quantity)throw new Error('There is not enough stock for the quantity requested.');
@@ -239,6 +245,8 @@ router.post('/orders/prescription',requireRole('patient'),handlePrescriptionUplo
   await conn.execute('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,ip_address) VALUES(?,?,?,?,?)',
    [req.session.user.id,'prescription_order_submitted','medicine_order',order.insertId,req.ip]);
   await conn.commit();
+  const [[pharmacyOwner]]=await db.execute('SELECT owner_user_id FROM pharmacies WHERE id=?',[product.pharmacy_id]);
+  if(pharmacyOwner?.owner_user_id)await notifyUser(pharmacyOwner.owner_user_id,{subject:'Prescription submitted with medicine order',title:'A prescription needs pharmacy review',message:'A new order #'+order.insertId+' includes an uploaded prescription that needs review.',actionUrl:'/pharmacy/orders'});
   req.flash('success','Your prescription and order request were submitted securely. The pharmacy must review the prescription before it can confirm the order.');
   res.redirect('/marketplace/orders');
  }catch(err){

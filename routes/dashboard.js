@@ -4,9 +4,14 @@ const db=require('../config/db');
 router.get('/',requireAuth,async(req,res,next)=>{
  try{
   const user=req.session.user;
-  const activeRole=user.role==='professional'?(user.activeRole||'professional'):user.role;
+  const activeRole=['professional','courier'].includes(user.role)?(user.activeRole||'patient'):user.role;
   if(user.role==='admin')return res.redirect('/admin');
-  if(user.role==='courier')return res.redirect('/courier');
+  // Carrier accounts always land in their Patient overview; verified carrier tools are available from the shared sidebar.
+  let carrierStatus=null;
+  if(user.role==='courier'){
+   const [[carrier]]=await db.execute('SELECT verification_status FROM carrier_profiles WHERE user_id=? LIMIT 1',[user.id]);
+   carrierStatus=carrier?.verification_status||'pending';
+  }
   if(user.role==='institution'){
    const [[facility]]=await db.execute("SELECT id,approval_status FROM institutions WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 1",[user.id]);
    if(!facility||facility.approval_status!=='approved')return res.redirect('/apply');
@@ -36,7 +41,7 @@ router.get('/',requireAuth,async(req,res,next)=>{
   }
    const [previousMedicines]=await db.execute("SELECT DISTINCT p.id,p.name,p.price,p.image_path,ph.name AS supplier_name,'pharmacy' AS source FROM medicine_order_items oi JOIN medicine_orders o ON o.id=oi.order_id JOIN medicine_products p ON p.id=oi.product_id JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE o.patient_id=? AND o.status<>'cancelled' AND p.status='active' AND p.stock_quantity>0 AND ph.approval_status='approved' UNION SELECT DISTINCT p.id,p.name,p.price,p.image_path,i.name AS supplier_name,'facility' AS source FROM institution_orders o JOIN institution_medicine_products p ON p.id=o.product_id JOIN institutions i ON i.id=p.institution_id WHERE o.patient_id=? AND o.status<>'cancelled' AND p.status='active' AND p.stock_quantity>0 AND i.approval_status='approved' ORDER BY name LIMIT 6",[user.id,user.id]);
    const [featuredMedicines]=await db.execute("SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.price,p.stock_quantity,p.requires_prescription,p.image_path,ph.name AS supplier_name,'pharmacy' AS source FROM medicine_products p JOIN pharmacies ph ON ph.id=p.pharmacy_id WHERE p.status='active' AND p.stock_quantity>0 AND ph.approval_status='approved' UNION ALL SELECT p.id,p.name,p.description,p.active_ingredient,p.strength,p.dosage_form,p.price,p.stock_quantity,p.requires_prescription,p.image_path,i.name AS supplier_name,'facility' AS source FROM institution_medicine_products p JOIN institutions i ON i.id=p.institution_id WHERE p.status='active' AND p.stock_quantity>0 AND i.approval_status='approved' ORDER BY name LIMIT 8");
-   return res.render('dashboards/index',{title:'Overview',stats,medicineRecommendations,featuredMedicines,previousMedicines,healthHistory});
+   return res.render('dashboards/index',{title:'Overview',stats,medicineRecommendations,featuredMedicines,previousMedicines,healthHistory,carrierStatus});
   }
   const [applications]=await db.execute('SELECT * FROM provider_applications WHERE user_id=? ORDER BY created_at DESC LIMIT 1',[user.id]);
   let application=applications[0]||null;

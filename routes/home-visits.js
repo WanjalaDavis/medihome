@@ -3,6 +3,7 @@ const { body, validationResult } = require('express-validator');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const rateLimit = require('express-rate-limit');
 const db = require('../config/db');
+const {notifyUser}=require('../services/notification-mail');
 const trackingLimiter = rateLimit({windowMs:60*1000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Location update limit reached. Try again shortly.'}});
 
 const PROFESSIONS = ['doctor','nurse','clinical officer','physiotherapist','nutritionist','other healthcare professional'];
@@ -139,12 +140,12 @@ router.post('/home-visits',
         `INSERT INTO home_visit_requests
          (patient_id,provider_user_id,institution_id,profession_needed,service_description,address,latitude,longitude,location_accuracy_m,preferred_at,status,assigned_at,quoted_distance_km,estimated_travel_minutes,quoted_base_fee,quoted_travel_fee,quoted_total)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [req.session.user.id,chosen?.id || null,institutionId,req.body.profession_needed.trim(),req.body.service_description.trim(),
+        [req.session.user.id,chosen?.id || null,institutionId,req.body.profession_needed.trim(),req.body.service_description.trim(),req.body.address.trim(),
           latitude,longitude,Number(req.body.accuracy_m)||null,preferredAt,status,chosen?new Date():null,
           chosen?.roadKm ?? null,chosen?.minutes ?? null,chosen?.baseFee ?? null,chosen?.travelFee ?? null,chosen?.total ?? null]
       );
       await event(db,result.insertId,req.session.user.id,'request_created',chosen ? 'Automatically matched to the nearest eligible professional.' : 'Awaiting an eligible professional match.');
-      if (chosen) await event(db,result.insertId,chosen.id,'professional_matched','A new home visit request is awaiting your acceptance.');
+      if (chosen) { await event(db,result.insertId,chosen.id,'professional_matched','A new home visit request is awaiting your acceptance.'); await notifyUser(chosen.id,{subject:'New home visit request',title:'A patient requested a home visit',message:'A patient has requested '+req.body.profession_needed+' care for '+preferredAt.toLocaleString('en-KE')+'. Sign in to review and accept the request.',actionUrl:'/provider/home-visits'}); }
       req.flash('success',chosen
         ? 'Your request has been matched to '+chosen.full_name+'. Review the estimated travel and fee, then confirm after the professional accepts.'
         : 'Your request has been received. We could not find a location-confirmed match yet, so it is available to verified professionals in your service area.');
@@ -387,6 +388,8 @@ router.post('/provider/home-visits/:id/complete',requireAuth,requireRole('profes
       await conn.execute('DELETE FROM home_visit_location_updates WHERE visit_id=?',[visit.id]);
       await event(conn,visit.id,req.session.user.id,'professional_checked_out','Professional completed the visit report and checked out.');
       await conn.commit();
+      const [[reportPatient]]=await db.execute('SELECT patient_id FROM home_visit_requests WHERE id=?',[visit.id]);
+      if(reportPatient?.patient_id)await notifyUser(reportPatient.patient_id,{subject:'Home visit report available',title:'Your home visit report is ready',message:'Your professional has completed the visit and added a care report. Sign in to review the summary and recommendations.',actionUrl:'/home-visits'});
       req.flash('success','Visit completed. Your report is now available to the patient.');
       res.redirect('/provider/home-visits');
     }catch(e){await conn.rollback();req.flash('error',e.message||'Unable to complete the visit.');res.redirect('/provider/home-visits');}
