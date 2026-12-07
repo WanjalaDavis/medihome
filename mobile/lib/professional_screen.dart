@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'api_service.dart';
+import 'account_deletion_panel.dart';
 import 'care_screens.dart';
 import 'professional_institutions_screen.dart';
 
@@ -996,6 +998,15 @@ class _AvailabilityPanelState extends State<_AvailabilityPanel> {
   late final town = TextEditingController(
     text: '${widget.initial['town'] ?? ''}',
   );
+  late final latitude = TextEditingController(
+    text: '${widget.initial['base_latitude'] ?? ''}',
+  );
+  late final longitude = TextEditingController(
+    text: '${widget.initial['base_longitude'] ?? ''}',
+  );
+  late final travelFee = TextEditingController(
+    text: '${widget.initial['travel_fee_per_km'] ?? 0}',
+  );
   late final radius = TextEditingController(
     text: '${widget.initial['service_radius_km'] ?? 15}',
   );
@@ -1023,6 +1034,59 @@ class _AvailabilityPanelState extends State<_AvailabilityPanel> {
   late bool home = widget.initial['accepts_home_visits'] != 0,
       online = widget.initial['accepts_online'] == 1;
   late List<String> days = _parseDays(widget.initial['available_days']);
+  Future<void> _useCurrentLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw Exception('Turn on your phone GPS/location services first.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw Exception(
+          'Allow MediHome location permission to set your service GPS location.',
+        );
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        latitude.text = position.latitude.toStringAsFixed(7);
+        longitude.text = position.longitude.toStringAsFixed(7);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Your GPS service location has been captured. Save availability to apply it.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _pickTime(TextEditingController controller) async {
+    final parts = controller.text.split(':');
+    final initial = TimeOfDay(
+      hour: int.tryParse(parts.first) ?? 8,
+      minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
+    );
+    final picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked != null) {
+      controller.text =
+          '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    }
+  }
+
   String _parse(dynamic v) {
     try {
       final x = v is String ? jsonDecode(v) : v;
@@ -1045,6 +1109,9 @@ class _AvailabilityPanelState extends State<_AvailabilityPanel> {
     for (final c in [
       county,
       town,
+      latitude,
+      longitude,
+      travelFee,
       radius,
       start,
       end,
@@ -1061,102 +1128,459 @@ class _AvailabilityPanelState extends State<_AvailabilityPanel> {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
     children: [
-      const Text(
-        'Availability and services',
-        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pn),
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF10243A), Color(0xFF176B70)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF176B70).withValues(alpha: .16),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.calendar_month_rounded,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'YOUR PROFESSIONAL PROFILE',
+              style: TextStyle(
+                color: Color(0xFFB9F0DE),
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.3,
+              ),
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Availability & services',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 23,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Manage where, when and how patients can book your care.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: .86),
+                fontSize: 12,
+                height: 1.45,
+              ),
+            ),
+          ],
+        ),
       ),
-      const Text(
-        'Set your service area, working hours and patient fees.',
-        style: TextStyle(color: muted, fontSize: 12),
-      ),
-      const SizedBox(height: 14),
-      _field(county, 'County'),
-      _field(town, 'Town / service area'),
-      Row(
+      const SizedBox(height: 16),
+      _section(
+        icon: Icons.location_on_outlined,
+        title: 'Service location',
+        subtitle: 'Set your operating area and the GPS point used for distance matching.',
         children: [
-          Expanded(child: _field(radius, 'Service radius (km)', number: true)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _field(homeFee, 'Home visit fee (KES)', number: true),
+          _field(county, 'County'),
+          _field(town, 'Town / service area'),
+          Container(
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0F7F6),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: const Color(0xFFDCEBE7)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.my_location_rounded, color: pt, size: 19),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'GPS base location',
+                        style: TextStyle(
+                          color: pn,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                const Text(
+                  'Capture your current position or enter coordinates manually.',
+                  style: TextStyle(color: muted, fontSize: 11, height: 1.4),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: pt,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: _useCurrentLocation,
+                    icon: const Icon(Icons.gps_fixed_rounded, size: 18),
+                    label: const Text('Capture current GPS location'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _field(latitude, 'Latitude', number: true)),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: _field(longitude, 'Longitude', number: true),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          _field(radius, 'Maximum service radius (km)', number: true),
+          _field(travelFee, 'Travel fee per kilometre (KES)', number: true),
+        ],
+      ),
+      _section(
+        icon: Icons.schedule_rounded,
+        title: 'Working hours',
+        subtitle:
+            'Choose the hours patients can request appointments and visits.',
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _timeTile('Starts at', start, Icons.wb_sunny_outlined),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _timeTile('Ends at', end, Icons.nights_stay_outlined),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Days you are available',
+            style: TextStyle(
+              color: pn,
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children:
+                [
+                      'Monday',
+                      'Tuesday',
+                      'Wednesday',
+                      'Thursday',
+                      'Friday',
+                      'Saturday',
+                      'Sunday',
+                    ]
+                    .map(
+                      (d) => FilterChip(
+                        showCheckmark: true,
+                        label: Text(d.substring(0, 3)),
+                        selected: days.contains(d),
+                        onSelected: (v) => setState(() {
+                          if (v) {
+                            if (!days.contains(d)) days.add(d);
+                          } else {
+                            days.remove(d);
+                          }
+                        }),
+                        selectedColor: const Color(0xFFDDF2EB),
+                        backgroundColor: const Color(0xFFF7FAF9),
+                        side: BorderSide(
+                          color: days.contains(d)
+                              ? pt
+                              : const Color(0xFFE3EBE8),
+                        ),
+                        labelStyle: TextStyle(
+                          color: days.contains(d) ? pt : pn,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                        ),
+                      ),
+                    )
+                    .toList(),
           ),
         ],
       ),
-      Row(
+      _section(
+        icon: Icons.medical_services_outlined,
+        title: 'Services & consultation fees',
+        subtitle: 'Tell patients what you offer and the charges to expect.',
         children: [
-          Expanded(child: _field(start, 'Start time HH:MM')),
-          const SizedBox(width: 8),
-          Expanded(child: _field(end, 'End time HH:MM')),
+          _field(homeFee, 'Home visit fee (KES)', number: true),
+          _field(consultFee, 'Online consultation fee (KES)', number: true),
+          _field(services, 'Services offered (separate with commas)'),
+          _field(languages, 'Languages spoken'),
+          _field(bio, 'Professional introduction', lines: 3),
         ],
       ),
-      _field(consultFee, 'Consultation fee (KES)', number: true),
-      _field(services, 'Services (comma separated)'),
-      _field(languages, 'Languages'),
-      _field(bio, 'Professional bio', lines: 3),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Accept home visits'),
-        value: home,
-        onChanged: (v) => setState(() => home = v),
+      _section(
+        icon: Icons.toggle_on_outlined,
+        title: 'Booking preferences',
+        subtitle:
+            'Control the types of care requests you are willing to receive.',
+        children: [
+          _switchTile(
+            icon: Icons.home_work_outlined,
+            title: 'Home visits',
+            subtitle: 'Allow patients to request care at their location.',
+            value: home,
+            onChanged: (v) => setState(() => home = v),
+          ),
+          const Divider(height: 1, color: Color(0xFFEAF0EE)),
+          _switchTile(
+            icon: Icons.video_call_outlined,
+            title: 'Online consultations',
+            subtitle: 'Allow patients to book remote consultations.',
+            value: online,
+            onChanged: (v) => setState(() => online = v),
+          ),
+        ],
       ),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Accept online consultations'),
-        value: online,
-        onChanged: (v) => setState(() => online = v),
-      ),
-      const Text(
-        'Available days',
-        style: TextStyle(fontWeight: FontWeight.w900, color: pn),
-      ),
-      Wrap(
-        spacing: 4,
-        children:
-            [
-                  'Monday',
-                  'Tuesday',
-                  'Wednesday',
-                  'Thursday',
-                  'Friday',
-                  'Saturday',
-                  'Sunday',
-                ]
-                .map(
-                  (d) => FilterChip(
-                    label: Text(d.substring(0, 3)),
-                    selected: days.contains(d),
-                    onSelected: (v) =>
-                        setState(() => v ? days.add(d) : days.remove(d)),
-                  ),
-                )
-                .toList(),
+      const SizedBox(height: 4),
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF8E9),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFF2E4C3)),
+        ),
+        child: const Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              color: Color(0xFF9B6A18),
+              size: 19,
+            ),
+            SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                'Remember to save your changes. Your updated availability will be used for new patient bookings.',
+                style: TextStyle(
+                  color: Color(0xFF75551F),
+                  fontSize: 11,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
       const SizedBox(height: 14),
-      FilledButton.icon(
-        onPressed: () => widget.onSave({
-          'county': county.text,
-          'town': town.text,
-          'serviceRadiusKm': int.tryParse(radius.text) ?? 15,
-          'startTime': start.text,
-          'endTime': end.text,
-          'homeVisitFee': homeFee.text,
-          'consultationFee': consultFee.text,
-          'availableDays': days,
-          'services': services.text
-              .split(',')
-              .map((x) => x.trim())
-              .where((x) => x.isNotEmpty)
-              .toList(),
-          'languages': languages.text,
-          'bio': bio.text,
-          'acceptsHomeVisits': home,
-          'acceptsOnline': online,
-        }),
-        icon: const Icon(Icons.save),
-        label: const Text('Save availability'),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF176B70),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 14,
+            ),
+          ),
+          onPressed: () => widget.onSave({
+            'county': county.text,
+            'town': town.text,
+            'baseLatitude': latitude.text.trim().isEmpty
+                ? null
+                : double.tryParse(latitude.text.trim()),
+            'baseLongitude': longitude.text.trim().isEmpty
+                ? null
+                : double.tryParse(longitude.text.trim()),
+            'travelFeePerKm': double.tryParse(travelFee.text) ?? 0,
+            'serviceRadiusKm': int.tryParse(radius.text) ?? 15,
+            'startTime': start.text,
+            'endTime': end.text,
+            'homeVisitFee': homeFee.text,
+            'consultationFee': consultFee.text,
+            'availableDays': days,
+            'services': services.text
+                .split(',')
+                .map((x) => x.trim())
+                .where((x) => x.isNotEmpty)
+                .toList(),
+            'languages': languages.text,
+            'bio': bio.text,
+            'acceptsHomeVisits': home,
+            'acceptsOnline': online,
+          }),
+          icon: const Icon(Icons.save_rounded),
+          label: const Text('Save availability settings'),
+        ),
       ),
+      const SizedBox(height: 20),
+      const AccountDeletionPanel(),
     ],
+  );
+
+  Widget _section({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required List<Widget> children,
+  }) => Container(
+    margin: const EdgeInsets.only(bottom: 13),
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: const Color(0xFFE5ECE9)),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFF10243A).withValues(alpha: .035),
+          blurRadius: 14,
+          offset: const Offset(0, 5),
+        ),
+      ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE7F5F0),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: pt, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: pn,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: muted,
+                      fontSize: 10,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 15),
+        ...children,
+      ],
+    ),
+  );
+
+  Widget _timeTile(
+    String label,
+    TextEditingController controller,
+    IconData icon,
+  ) => InkWell(
+    borderRadius: BorderRadius.circular(13),
+    onTap: () => _pickTime(controller),
+    child: Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF6F9F8),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFE4ECE9)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: pt, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(color: muted, fontSize: 10)),
+                Text(
+                  controller.text,
+                  style: const TextStyle(
+                    color: pn,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.edit_outlined, color: muted, size: 15),
+        ],
+      ),
+    ),
+  );
+
+  Widget _switchTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    activeThumbColor: pt,
+    secondary: Icon(icon, color: pt),
+    title: Text(
+      title,
+      style: const TextStyle(
+        color: pn,
+        fontSize: 13,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+    subtitle: Text(
+      subtitle,
+      style: const TextStyle(color: muted, fontSize: 10),
+    ),
+    value: value,
+    onChanged: onChanged,
   );
   Widget _field(
     TextEditingController c,
