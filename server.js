@@ -1,4 +1,4 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 const express=require('express');
 const http=require('http');
 const {Server}=require('socket.io');
@@ -9,6 +9,7 @@ const rateLimit=require('express-rate-limit');
 const flash=require('./middleware/flash');
 const path=require('path');
 const db=require('./config/db');
+const mobileApi=require('./routes/mobile-api');
 const app=express();
 const PORT=process.env.PORT||3000;
 // MediHome is commonly run behind one local tunnel/reverse proxy. Trust only
@@ -28,7 +29,7 @@ app.use(helmet({contentSecurityPolicy:false}));
 app.use(express.urlencoded({extended:false,limit:'1mb'}));
 app.use(express.json({limit:'5mb'}));
 app.use(express.static(path.join(__dirname,'public')));
-app.use(rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:'draft-7',legacyHeaders:false}));
+app.use(rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:'draft-7',legacyHeaders:false,skip:req=>req.path.startsWith('/api/v1/')}));
 const sessionStore=new MySQLStore({host:process.env.DB_HOST||'127.0.0.1',port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER||'root',password:process.env.DB_PASSWORD||'',database:process.env.DB_NAME||'medihome_db',createDatabaseTable:true});
 const sessionMiddleware=session({name:'medihome.sid',secret:process.env.SESSION_SECRET||'development-only-change-this-secret',store:sessionStore,resave:false,saveUninitialized:false,cookie:{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',maxAge:1000*60*60*8}});
 app.use(sessionMiddleware);
@@ -36,13 +37,14 @@ app.use(flash());
 app.use((req,res,next)=>{res.locals.currentUser=req.session.user||null;res.locals.success=req.flash('success');res.locals.error=req.flash('error');next();});
 app.use(require('./middleware/csrf').issueAndProtectCsrf);
 app.use(async (req,res,next)=>{
-  if(req.path==='/health'||req.path==='/login'||req.path==='/logout'||req.path.startsWith('/admin')||req.path.startsWith('/css/')||req.path.startsWith('/js/')||req.path.startsWith('/images/')) return next();
+  if(req.path==='/health'||req.path.startsWith('/api/v1/')||req.path==='/login'||req.path==='/logout'||req.path.startsWith('/admin')||req.path.startsWith('/css/')||req.path.startsWith('/js/')||req.path.startsWith('/images/')) return next();
   try {
     const [rows]=await db.execute("SELECT setting_value FROM admin_settings WHERE setting_key='maintenance_mode' LIMIT 1");
     if(rows[0]?.setting_value==='on'&&req.session.user?.role!=='admin') return res.status(503).render('maintenance',{title:'Scheduled maintenance'});
     next();
   } catch(err) { next(err); }
 });
+app.use('/api/v1',require('./routes/mobile-api').router);
 app.use('/',require('./routes/auth'));
 app.use('/',require('./routes/account-security'));
 app.use('/',require('./routes/account-mode'));
@@ -69,14 +71,15 @@ app.use('/admin',require('./routes/admin'));
 app.use('/admin',require('./routes/admin-control'));
 app.get('/',(req,res)=>res.render('home',{title:'Healthcare, connected.'}));
 app.get('/health',async(req,res)=>{try{await db.query('SELECT 1');res.json({status:'ok',database:'connected'});}catch(err){res.status(503).json({status:'error',database:'unavailable'});}});
-app.use((req,res)=>res.status(404).render('error',{title:'Page not found',message:'The page you are looking for does not exist.'}));
-app.use((err,req,res,next)=>{console.error(err);if(err instanceof require('multer').MulterError){req.flash('error',err.code==='LIMIT_FILE_SIZE'?'The document must be 5 MB or smaller.':'The document upload could not be completed.');return res.redirect('/apply');}if(err.message&&err.message.startsWith('Upload a PDF')){req.flash('error',err.message);return res.redirect('/apply');}res.status(500).render('error',{title:'Something went wrong',message:'Please try again. If the problem persists, contact support.'});});
+app.use((req,res)=>req.path.startsWith('/api/v1/')?res.status(404).json({error:'API endpoint not found.'}):res.status(404).render('error',{title:'Page not found',message:'The page you are looking for does not exist.'}));
+app.use((err,req,res,next)=>{console.error(err);if(req.path.startsWith('/api/v1/'))return res.status(500).json({error:'The server could not complete your request.'});if(err instanceof require('multer').MulterError){req.flash('error',err.code==='LIMIT_FILE_SIZE'?(req.path==='/profile/photo'?'Profile photos must be 3 MB or smaller.':'The document must be 5 MB or smaller.'):'The upload could not be completed.');return res.redirect(req.path==='/profile/photo'?'/profile':'/apply');}
+  if(req.path==='/profile/photo'&&err.message&&err.message.startsWith('Upload a JPG')){req.flash('error',err.message);return res.redirect('/profile');}if(err.message&&err.message.startsWith('Upload a PDF')){req.flash('error',err.message);return res.redirect('/apply');}res.status(500).render('error',{title:'Something went wrong',message:'Please try again. If the problem persists, contact support.'});});
 const server=http.createServer(app);
 const io=new Server(server,{maxHttpBufferSize:1e6,serveClient:true});
 app.set('io',io);
 const {pairAllowed,providerActive}=chat;
 io.engine.use(sessionMiddleware);
-io.use(async(socket,next)=>{try{const origin=socket.handshake.headers.origin,host=socket.request.headers.host;if(origin&&new URL(origin).host!==host)return next(new Error('Cross-origin socket connections are not allowed.'));const u=socket.request.session?.user;if(!u||!['patient','professional','pharmacy','institution','courier'].includes(u.role))return next(new Error('Sign in with a patient or approved provider account.'));const chatRole=['professional','courier'].includes(u.role)?(u.activeRole||'patient'):u.role;if(chatRole!=='patient'&&!await providerActive(u.id,u.role))return next(new Error('Provider approval is required for chat.')); socket.user=u;next();}catch(e){next(e);}});
+io.use(async(socket,next)=>{try{const origin=socket.handshake.headers.origin,host=socket.request.headers.host;if(origin&&new URL(origin).host!==host)return next(new Error('Cross-origin socket connections are not allowed.'));let u=socket.request.session?.user;const bearer=socket.handshake.auth?.token;if(bearer){const payload=mobileApi.verify(bearer);if(!payload)return next(new Error('Mobile session expired. Sign in again.'));const [[mobileUser]]=await db.execute('SELECT id,full_name,role,account_status FROM users WHERE id=? LIMIT 1',[payload.sub]);if(!mobileUser||mobileUser.account_status!=='active')return next(new Error('Mobile account is not active.'));u=mobileUser;}if(!u||!['patient','professional','pharmacy','institution','courier'].includes(u.role))return next(new Error('Sign in with a patient or approved provider account.'));const chatRole=['professional','courier'].includes(u.role)?(u.activeRole||'patient'):u.role;if(chatRole!=='patient'&&!await providerActive(u.id,u.role))return next(new Error('Provider approval is required for chat.'));socket.user=u;next();}catch(e){next(e);}});
 io.on('connection',socket=>{
  const me=Number(socket.user.id);socket.join('user:'+me);
  if(!global.__mhOnlineUsers)global.__mhOnlineUsers=new Set();
@@ -95,6 +98,8 @@ server.listen(PORT,()=>{
   if(!mail.configured)console.warn('[EMAIL WARNING] SMTP is not configured. Verification and password-reset links will only be printed in this terminal in development. Configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and MAIL_FROM in .env to send real emails.');
   require('./services/medication-notifier').start();
 });
+
+
 
 
 

@@ -3,6 +3,7 @@ const path=require('path'),fs=require('fs'),crypto=require('crypto'),multer=requ
 const {requireAuth}=require('../middleware/auth');
 const {verifyCsrfToken}=require('../middleware/csrf');
 const db=require('../config/db');
+const firebasePush=require('../services/firebase-push');
 const dir=path.join(__dirname,'..','storage','chat');fs.mkdirSync(dir,{recursive:true});
 const allowed={'image/jpeg':'image','image/png':'image','image/webp':'image','image/gif':'image','application/pdf':'document','application/msword':'document','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'document','application/vnd.ms-excel':'document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'document','audio/webm':'audio','audio/ogg':'audio','audio/mp4':'audio','audio/mpeg':'audio'};
 const upload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,dir),filename:(_r,f,cb)=>cb(null,crypto.randomUUID()+path.extname(f.originalname).toLowerCase().slice(0,10))}),limits:{fileSize:20*1024*1024,files:1},fileFilter:(_r,f,cb)=>allowed[f.mimetype]?cb(null,true):cb(new Error('Unsupported attachment. Use an image, PDF, Word/Excel document or voice note.'))});
@@ -78,16 +79,17 @@ router.get('/history/:userId',requireAuth,async(req,res,next)=>{try{
  }catch(e){next(e);}});
 router.post('/send',requireAuth,upload.single('attachment'),verifyCsrfToken,async(req,res,next)=>{let file=req.file;try{
  const recipient=Number(req.body.recipient_id),body=String(req.body.body||'').trim().slice(0,5000);
- const actingRole=actingRole(req.session.user);
- if(!await pairAllowed(req.session.user.id,recipient,actingRole)){if(file)fs.unlink(file.path,()=>{});return jsonError(res,403,'You can only message patients and approved healthcare providers.');}
+ const senderContext=actingRole(req.session.user);
+ if(!await pairAllowed(req.session.user.id,recipient,senderContext)){if(file)fs.unlink(file.path,()=>{});return jsonError(res,403,'You can only message patients and approved healthcare providers.');}
  if(!body&&!file)return jsonError(res,400,'Write a message or attach a file.');
  if(file&&!validSignature(file)){fs.unlink(file.path,()=>{});return jsonError(res,400,'The uploaded file content does not match its file type.');}
  const type=file?allowed[file.mimetype]:'text';
  let replyTo=Number(req.body.reply_to_id)||null;if(replyTo){const [[parent]]=await db.execute('SELECT id,sender_id,recipient_id FROM messages WHERE id=?',[replyTo]);if(!parent||![Number(parent.sender_id),Number(parent.recipient_id)].includes(Number(req.session.user.id))||![Number(parent.sender_id),Number(parent.recipient_id)].includes(recipient))replyTo=null;}
- const [result]=await db.execute('INSERT INTO messages(sender_id,recipient_id,sender_context,subject,body,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,reply_to_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[req.session.user.id,recipient,actingRole,'Chat',body,type,file?path.basename(file.path):null,file?path.basename(file.originalname).slice(0,180):null,file?file.mimetype:null,file?file.size:null,replyTo]);
+ const [result]=await db.execute('INSERT INTO messages(sender_id,recipient_id,sender_context,subject,body,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,reply_to_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[req.session.user.id,recipient,senderContext,'Chat',body,type,file?path.basename(file.path):null,file?path.basename(file.originalname).slice(0,180):null,file?file.mimetype:null,file?file.size:null,replyTo]);
  const [[saved]]=await db.execute('SELECT id,sender_id,recipient_id,body,message_type,attachment_name,attachment_mime,created_at,read_at,reply_to_id,(SELECT body FROM messages rm WHERE rm.id=messages.reply_to_id) AS reply_body FROM messages WHERE id=?',[result.insertId]);
  const msg={...saved,attachment_url:file?'/messages/files/'+saved.id:null};
  const io=req.app.get('io');if(io)io.to('user:'+recipient).emit('chat:new-message',msg);
+ firebasePush.sendToUser(recipient,{title:'New MediHome message',body:body||'You received an attachment',data:{type:'chat',peerId:req.session.user.id,messageId:result.insertId}});
  res.json({message:msg});
  }catch(e){if(file)fs.unlink(file.path,()=>{});next(e);}});
 // Edit and removal actions are restricted to the authenticated conversation participant.

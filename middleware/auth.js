@@ -5,7 +5,7 @@ exports.requireAuth = async (req, res, next) => {
     return res.redirect('/login');
   }
   try {
-    const [rows] = await db.execute("SELECT u.account_status,u.role,EXISTS(SELECT 1 FROM professional_profiles pp WHERE pp.user_id=u.id AND pp.verification_status='verified') AS professional_verified,EXISTS(SELECT 1 FROM institutions i WHERE i.owner_user_id=u.id AND i.approval_status='approved') AS approved_institution,EXISTS(SELECT 1 FROM carrier_profiles cp WHERE cp.user_id=u.id AND cp.verification_status='verified') AS carrier_verified FROM users u WHERE u.id=? LIMIT 1",[req.session.user.id]);
+    const [rows] = await db.execute("SELECT u.account_status,u.role,u.profile_picture,EXISTS(SELECT 1 FROM professional_profiles pp WHERE pp.user_id=u.id AND pp.verification_status='verified') AS professional_verified,EXISTS(SELECT 1 FROM institutions i WHERE i.owner_user_id=u.id AND i.approval_status='approved') AS approved_institution,EXISTS(SELECT 1 FROM carrier_profiles cp WHERE cp.user_id=u.id AND cp.verification_status='verified') AS carrier_verified FROM users u WHERE u.id=? LIMIT 1",[req.session.user.id]);
     if (!rows.length || rows[0].account_status === 'suspended') {
       req.session.destroy(()=>{});
       res.clearCookie('medihome.sid');
@@ -20,6 +20,7 @@ exports.requireAuth = async (req, res, next) => {
       rows[0].role='institution';
     }
     req.session.user.role=rows[0].role;
+    req.session.user.profilePicture=rows[0].profile_picture||null;
     if(rows[0].role==='institution')delete req.session.user.activeRole;
     if(req.session.user.role==='courier'){req.session.user.activeRole='patient';req.session.user.carrierVerified=Number(rows[0].carrier_verified)===1;}
     if(req.session.user.role==='professional'){

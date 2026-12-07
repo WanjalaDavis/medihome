@@ -16,3 +16,8 @@ storage/medical-documents/*
 !storage/medical-documents/.gitkeep
 
 storage/*.log
+storage/firebase-service-account*.json
+
+storage/profile-pictures/*
+!storage/profile-pictures/.gitkeep
+

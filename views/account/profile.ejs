@@ -1,2 +1,38 @@
 <% const activeNav='profile'; %>
-<%- include('../partials/head') %><div class="<%= currentUser.role==='professional'?'provider-workspace':'portal-layout' %>"><% if(currentUser.role==='professional'){ %><%- include('../partials/provider-sidebar',{activeNav:'profile'}) %><% }else{ %><%- include(currentUser.role==='pharmacy'?'../partials/pharmacy-sidebar':'../partials/patient-sidebar',{activeNav}) %><% } %><main class="<%= currentUser.role==='professional'?'provider-main':'portal-main account-main' %>"><% if(currentUser.role==='professional'){ %><%- include('../partials/provider-topbar',{pageTitle:'My profile'}) %><div class="provider-page-content"><% }else{ %><div class="portal-mobile-bar"><button class="icon-button" type="button" data-portal-toggle aria-label="Open navigation"><i class="bi bi-list"></i></button><span class="fw-bold">MediHome workspace</span></div><% } %><%- include('../partials/alerts') %><div class="account-heading"><span class="eyebrow">YOUR ACCOUNT</span><h1>My profile</h1><p>Keep your personal and contact details accurate.</p></div><section class="account-card"><form method="POST" action="/profile"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><div class="account-avatar"><%= user.full_name.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></div><div class="account-form-grid"><label>Full name<input class="form-control" name="full_name" maxlength="120" required value="<%= user.full_name %>"></label><label>Email address<input class="form-control" value="<%= user.email %>" readonly><small>Email changes require verification and are not enabled.</small></label><label>Phone number<input class="form-control" name="phone" maxlength="25" required value="<%= user.phone %>"></label><label>Account type<input class="form-control text-capitalize" value="<%= user.role %>" readonly></label><label>Account ID<input class="form-control" value="<%= user.id %>" readonly><small>Share this ID only with people you want to message.</small></label></div><button class="btn btn-primary rounded-pill px-4 mt-4">Save changes</button></form></section><% if(currentUser.role==='professional'){ %></div><% } %></main></div><%- include('../partials/footer') %>
+<%- include('../partials/head') %>
+<div class="<%= currentUser.role==='professional'?'provider-workspace':'portal-layout' %>">
+<% if(currentUser.role==='professional'){ %><%- include('../partials/provider-sidebar',{activeNav:'profile'}) %><% }else{ %><%- include(currentUser.role==='pharmacy'?'../partials/pharmacy-sidebar':'../partials/patient-sidebar',{activeNav}) %><% } %>
+<main class="<%= currentUser.role==='professional'?'provider-main':'portal-main account-main' %>">
+<% if(currentUser.role==='professional'){ %><%- include('../partials/provider-topbar',{pageTitle:'My profile'}) %><div class="provider-page-content"><% }else{ %><div class="portal-mobile-bar"><button class="icon-button" type="button" data-portal-toggle aria-label="Open navigation"><i class="bi bi-list"></i></button><span class="fw-bold">MediHome workspace</span></div><% } %>
+<%- include('../partials/alerts') %>
+<div class="account-heading"><span class="eyebrow">YOUR ACCOUNT</span><h1>My profile</h1><p>Keep your personal details and profile photo up to date.</p></div>
+<section class="account-card profile-photo-card">
+ <div class="profile-photo-intro">
+  <div class="profile-photo-preview"><% if(user.profile_picture){ %><img src="/profile/photo/<%= encodeURIComponent(user.profile_picture) %>" alt="Your profile photo"><% }else{ %><span><%= user.full_name.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><% } %></div>
+  <div><h3>Profile picture</h3><p>Choose a clear photo so you can easily recognise your account across MediHome.</p><small>JPG, PNG or WebP · Maximum 3 MB</small></div>
+ </div>
+ <form class="profile-photo-form" method="POST" action="/profile/photo" enctype="multipart/form-data">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <label class="profile-photo-picker"><i class="bi bi-image"></i><span id="profilePhotoFileName"><%= user.profile_picture?'Choose a different photo':'Choose a photo' %></span><input type="file" name="profile_photo" id="profilePhotoInput" accept="image/jpeg,image/png,image/webp" required></label>
+  <button class="btn btn-primary rounded-pill px-4" type="submit"><i class="bi bi-cloud-arrow-up me-2"></i>Upload photo</button>
+ </form>
+ <div class="profile-photo-live-preview" id="profilePhotoPreview" hidden><img id="profilePhotoPreviewImage" alt="Selected profile photo preview"><span>Preview before uploading</span></div>
+</section>
+<section class="account-card mt-4">
+ <h3 class="profile-details-title">Personal information</h3>
+ <form method="POST" action="/profile"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="account-form-grid">
+   <label>Full name<input class="form-control" name="full_name" maxlength="120" required value="<%= user.full_name %>"></label>
+   <label>Email address<input class="form-control" value="<%= user.email %>" readonly><small>Email changes require verification and are not enabled.</small></label>
+   <label>Phone number<input class="form-control" name="phone" maxlength="25" required value="<%= user.phone %>"></label>
+   <label>Account type<input class="form-control text-capitalize" value="<%= user.role %>" readonly></label>
+   <label>Account ID<input class="form-control" value="<%= user.id %>" readonly><small>Share this ID only with people you want to message.</small></label>
+  </div><button class="btn btn-primary rounded-pill px-4 mt-4">Save changes</button>
+ </form>
+</section>
+<% if(currentUser.role==='professional'){ %></div><% } %>
+</main></div>
+<script>
+(()=>{const input=document.getElementById('profilePhotoInput'),name=document.getElementById('profilePhotoFileName'),wrap=document.getElementById('profilePhotoPreview'),img=document.getElementById('profilePhotoPreviewImage');if(!input)return;let oldUrl=null;input.addEventListener('change',()=>{const file=input.files&&input.files[0];if(!file)return;name.textContent=file.name;if(oldUrl)URL.revokeObjectURL(oldUrl);oldUrl=URL.createObjectURL(file);img.src=oldUrl;wrap.hidden=false;});})();
+</script>
+<%- include('../partials/footer') %>

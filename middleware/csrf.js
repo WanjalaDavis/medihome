@@ -1,4 +1,4 @@
-const crypto=require('crypto');
+﻿const crypto=require('crypto');
 function safeMatch(received,expected){
  if(typeof received!=='string'||typeof expected!=='string')return false;
  const a=Buffer.from(received,'utf8'),b=Buffer.from(expected,'utf8');
@@ -7,6 +7,7 @@ function safeMatch(received,expected){
 exports.issueAndProtectCsrf=(req,res,next)=>{
  if(!req.session.csrfToken)req.session.csrfToken=crypto.randomBytes(32).toString('hex');
  res.locals.csrfToken=req.session.csrfToken;
+ if(req.path.startsWith('/api/v1/'))return next();
  if(req.method!=='POST')return next();
  // Safaricom's server-to-server webhook cannot carry a browser session CSRF token; its dedicated high-entropy callback path is checked by the payment route.
  if(req.path.startsWith('/payments/mpesa/callback/'))return next();
@@ -23,3 +24,4 @@ exports.verifyCsrfToken=(req,res,next)=>{
  }
  next();
 };
+

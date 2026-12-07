@@ -20,7 +20,7 @@ router.post('/login', loginLimiter, [
     const errors = validationResult(req);
     if (!errors.isEmpty()) { req.flash('error', errors.array()[0].msg); return res.redirect('/login'); }
     const email = req.body.email.toLowerCase().trim();
-    const [rows] = await db.execute('SELECT id, full_name, email, password_hash, role, account_status, email_verified_at FROM users WHERE email = ? LIMIT 1', [email]);
+    const [rows] = await db.execute('SELECT id, full_name, email, password_hash, role, account_status, email_verified_at, profile_picture FROM users WHERE email = ? LIMIT 1', [email]);
     const user = rows[0];
     if (!user || !(await bcrypt.compare(req.body.password, user.password_hash))) {
       req.flash('error', 'Invalid email or password.'); return res.redirect('/login');
@@ -35,7 +35,7 @@ router.post('/login', loginLimiter, [
     }
     req.session.regenerate(err => {
       if (err) return next(err);
-      req.session.user = { id: user.id, name: user.full_name, email: user.email, role: user.role, activeRole: user.role==='professional'?'patient':user.role };
+      req.session.user = { id: user.id, name: user.full_name, email: user.email, role: user.role, profilePicture: user.profile_picture || null, activeRole: user.role==='professional'?'patient':user.role };
       req.session.save(err2 => err2 ? next(err2) : res.redirect((user.account_status === 'pending' || user.account_status === 'rejected') ? '/apply' : (user.role === 'admin' ? '/admin' : '/dashboard')));
     });
   } catch (err) { next(err); }

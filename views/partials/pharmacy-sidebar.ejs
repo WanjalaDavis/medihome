@@ -29,6 +29,6 @@ const pharmacyNav = [
   </div>
   <div class="portal-sidebar-bottom">
     <div class="portal-help"><i class="bi bi-shield-check"></i><b>Pharmacy workspace</b><small>Manage orders, prescriptions and stock in one place.</small><a href="/settings">Account settings <i class="bi bi-arrow-up-right"></i></a></div>
-    <div class="portal-user"><span class="user-avatar"><%= (pharmacyLabel||'P').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %></span><span class="portal-user-meta"><b><%= pharmacyLabel %></b><small>Approved pharmacy</small></span><form action="/logout" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="icon-button" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div>
+    <div class="portal-user"><span class="user-avatar"><% if(currentUser.profilePicture){ %><img src="/profile/photo/<%= encodeURIComponent(currentUser.profilePicture) %>" alt=""><% }else{ %><%= (pharmacyLabel||'P').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase() %><% } %></span><span class="portal-user-meta"><b><%= pharmacyLabel %></b><small>Approved pharmacy</small></span><form action="/logout" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="icon-button" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div>
   </div>
 </aside>

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "4893823801",
+    "project_id": "medihome-6b78d",
+    "storage_bucket": "medihome-6b78d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:4893823801:android:03855b6dbec7ec152acee8",
+        "android_client_info": {
+          "package_name": "ke.co.medihome.medihome_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCeHpfRASGDtlMF-Lv6bgmADodh1jLlD-s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

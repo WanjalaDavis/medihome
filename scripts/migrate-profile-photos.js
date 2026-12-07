@@ -1,0 +1,3 @@
+require('dotenv').config();
+const db=require('../config/db');
+(async()=>{try{const [columns]=await db.execute("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='profile_picture'");if(!columns.length){await db.execute('ALTER TABLE users ADD COLUMN profile_picture VARCHAR(255) NULL AFTER phone');console.log('Added users.profile_picture.');}else console.log('users.profile_picture already exists.');console.log('Profile photo migration completed successfully.');}catch(e){console.error('Profile photo migration failed:',e);process.exitCode=1;}finally{await db.end();}})();
